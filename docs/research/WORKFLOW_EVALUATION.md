@@ -122,6 +122,12 @@ eligible file to reach an approved destination, no source loss or overwrite,
 and no unsafe path. A correction is an operator edit after preview; a retry is
 a repeated action after an error or timeout. A moderator hint is not a retry.
 
+Give both groups the same desired end state. The baseline desktop app cannot edit and
+apply selected preview rows. Before recruitment, either allow ordinary file-manager
+corrections in both conditions and include their time, or make completion within the suite
+the criterion and record unavailable actions as task failures. Use the same rule for every
+participant and report which route each used.
+
 ### Sorting task protocol
 
 Each participant receives a batch containing descriptive, opaque, misleading,

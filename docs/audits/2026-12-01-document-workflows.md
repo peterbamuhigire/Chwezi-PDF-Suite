@@ -97,6 +97,12 @@ with 1,021 findings on the baseline. CI now validates Jidoka against its release
 runs the application lint rules across suite code, tests and scripts. The runner source stays
 under upstream release management.
 
+The first hosted verification passed the application tests and package builds on Windows
+and Ubuntu. Its Python 3.11 environment audit flagged three advisories in the runner-supplied
+setuptools 79.0.1. The CI setup now upgrades that package before running the same full audit.
+The measured application revision and its locked runtime dependencies are identified above.
+[Initial hosted quality run](https://github.com/peterbamuhigire/Chwezi-PDF-Suite/actions/runs/46734080045) · [Setuptools release](https://pypi.org/project/setuptools/84.1.0/)
+
 ## Change and measurement register
 
 | Workflow | Observable change | Regression check or study measure |

@@ -23,6 +23,10 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
       # `suite` installs the legacy app dependencies so their regression tests run, not skip.
+      # Python 3.11 runner images include an older setuptools in the environment pip-audit scans.
+      - name: Refresh Python 3.11 packaging tools
+        if: matrix.python-version == '3.11'
+        run: python -m pip install --upgrade "setuptools>=84.1.0"
       - run: python -m pip install -e ".[dev,suite]"
       - run: python -m ruff check src tests
       - run: python -m ruff format --check src tests

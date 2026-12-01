@@ -1,0 +1,1021 @@
+{
+  "schema_version": 1,
+  "started_utc": "2026-12-01T20:04:54.091728+00:00",
+  "revision": "37eb1fe3a795a8f98741d821844011a8548e9fec",
+  "harness_sha256": "21f29255b68cb3c092cc00f8f3fe490492f851d259263a17d6195c507ffde28d",
+  "fixture_sha256": "2e22575e335d8eae87028d30cc76b1517f9e7fc30c563402981891fc131b39ab",
+  "implementation_sha256": {
+    "organize_batch.py": "397815a7fbbbab92182ec6fb573e728c940efa244d6b9e6307832262ffb44ded",
+    "pdf_content_analyzer.py": "d62be7e4db961f1875134d3e4b0ba7da37d453ce0c2ddeb06d5bef41257394fc"
+  },
+  "python": "3.12.10",
+  "os": "Windows",
+  "packages": {
+    "pypdf": "6.21.4",
+    "reportlab": "5.0.0"
+  },
+  "repetitions": 5,
+  "input_sha256": {
+    "Python_Machine-Learning_Guide.pdf": "e50abb6e318832b8528ad00b0725f6c3207811a06265d6ec1e5652f69c4e58a1",
+    "2024_KRA_VAT_Returns.pdf": "d540cabaa72d792adb72d4e2ac1b6c6cbe8327b5b8b9bf399789a20848e46a78",
+    "0019283746.pdf": "ebde9983440b69124cd6e304b556a5a4bc11b25dec869fdef4b640acdf308eb7",
+    "%E2%80%94%20%F0%9F%93%9A.pdf": "c996529e7d4d84b35b603999b36e28a18a6836ef3923118b484af6eec774e2b6",
+    "Café_Menus_2025.pdf": "1a1f60a6d0d3e1832970080fb8a108dcce2c2b11086bacacd7b78b13332bd3e0",
+    "scan_0007.pdf": "905613374b4aafe793e89628500e4bb24da9453a96e7de87d38aae88fa0a58b8",
+    "Report--Q3__2025.pdf": "592ace6ce266a8f465cf7d0010c7fd12ba36f2d947803d9b5aaaacd96a5c267f",
+    "Африка_История.pdf": "e4633db5fec9160891c8e3a8b2c3a070e4e470549211f0e507b74a6cf6af10fb",
+    "Python 3.12 Guide.pdf": "eef35c71df29d8be90b0fef7c20b82414385812b41d9fa621e5e10da02076370",
+    "a7421b8d89ce45678270.pdf": "694aa50330550c150f7515c187930565bb6bf4b32c876095e4bf868c8973c31a"
+  },
+  "runs": [
+    {
+      "repetition": 1,
+      "preview_seconds": 0.00532339999335818,
+      "apply_seconds": 0.016327899997122586,
+      "apply_mode": "reclassify_and_move",
+      "classifier_batches": {
+        "preview": 1,
+        "apply": 1
+      },
+      "preview": [
+        {
+          "source": "%E2%80%94%20%F0%9F%93%9A.pdf",
+          "destination_name": "Public Health Field Notes 2025.pdf",
+          "category": "Health/Public Health",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "0019283746.pdf",
+          "destination_name": "East Africa Oral History.pdf",
+          "category": "History/Africa",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "2024_KRA_VAT_Returns.pdf",
+          "destination_name": "2024_KRA_VAT_Returns.pdf",
+          "category": "Business/Finance/Tax Returns",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "a7421b8d89ce45678270.pdf",
+          "destination_name": "a7421b8d89ce45678270.pdf",
+          "category": "Uncategorized",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Café_Menus_2025.pdf",
+          "destination_name": "Café_Menus_2025.pdf",
+          "category": "Travel/East Africa",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Python 3.12 Guide.pdf",
+          "destination_name": "Python 3.12 Guide.pdf",
+          "category": "Computer & ICT/Programming/Python",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Python_Machine-Learning_Guide.pdf",
+          "destination_name": "Python_Machine-Learning_Guide.pdf",
+          "category": "Computer & ICT/Programming/Python",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Report--Q3__2025.pdf",
+          "destination_name": "Report Q3 2025.pdf",
+          "category": "Business/Finance/Tax Returns",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "scan_0007.pdf",
+          "destination_name": "Public Health Field Notes.pdf",
+          "category": "Health/Public Health",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "Африка_История.pdf",
+          "destination_name": "Африка_История.pdf",
+          "category": "History/Africa",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        }
+      ],
+      "destinations": [
+        {
+          "source": "2024_KRA_VAT_Returns.pdf",
+          "destination_name": "2024_KRA_VAT_Returns.pdf",
+          "category": "Business/Finance/Tax Returns",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Report--Q3__2025.pdf",
+          "destination_name": "Report Q3 2025.pdf",
+          "category": "Business/Finance/Tax Returns",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "Python 3.12 Guide.pdf",
+          "destination_name": "Python 3.12 Guide.pdf",
+          "category": "Computer & ICT/Programming/Python",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Python_Machine-Learning_Guide.pdf",
+          "destination_name": "Python_Machine-Learning_Guide.pdf",
+          "category": "Computer & ICT/Programming/Python",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "%E2%80%94%20%F0%9F%93%9A.pdf",
+          "destination_name": "Public Health Field Notes 2025.pdf",
+          "category": "Health/Public Health",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "scan_0007.pdf",
+          "destination_name": "Public Health Field Notes.pdf",
+          "category": "Health/Public Health",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "0019283746.pdf",
+          "destination_name": "East Africa Oral History.pdf",
+          "category": "History/Africa",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "Африка_История.pdf",
+          "destination_name": "Африка_История.pdf",
+          "category": "History/Africa",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Café_Menus_2025.pdf",
+          "destination_name": "Café_Menus_2025.pdf",
+          "category": "Travel/East Africa",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "a7421b8d89ce45678270.pdf",
+          "destination_name": "a7421b8d89ce45678270.pdf",
+          "category": "Uncategorized",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": false
+        }
+      ],
+      "preview_scores": {
+        "files": 10,
+        "exact_name_matches": 4,
+        "exact_category_matches": 10,
+        "renamed": 4,
+        "incorrect_changes": 2
+      },
+      "destination_scores": {
+        "files": 10,
+        "exact_name_matches": 4,
+        "exact_category_matches": 10,
+        "renamed": 4,
+        "incorrect_changes": 2
+      },
+      "failed_moves": 0,
+      "integrity": {
+        "every_file_previewed": true,
+        "preview_preserved_inputs": true,
+        "all_hashes_preserved_once": true,
+        "all_sources_moved": true,
+        "no_failed_moves": true,
+        "expected_classifier_calls": true
+      }
+    },
+    {
+      "repetition": 2,
+      "preview_seconds": 0.004089499998372048,
+      "apply_seconds": 0.015876099991146475,
+      "apply_mode": "reclassify_and_move",
+      "classifier_batches": {
+        "preview": 1,
+        "apply": 1
+      },
+      "preview": [
+        {
+          "source": "%E2%80%94%20%F0%9F%93%9A.pdf",
+          "destination_name": "Public Health Field Notes 2025.pdf",
+          "category": "Health/Public Health",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "0019283746.pdf",
+          "destination_name": "East Africa Oral History.pdf",
+          "category": "History/Africa",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "2024_KRA_VAT_Returns.pdf",
+          "destination_name": "2024_KRA_VAT_Returns.pdf",
+          "category": "Business/Finance/Tax Returns",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "a7421b8d89ce45678270.pdf",
+          "destination_name": "a7421b8d89ce45678270.pdf",
+          "category": "Uncategorized",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Café_Menus_2025.pdf",
+          "destination_name": "Café_Menus_2025.pdf",
+          "category": "Travel/East Africa",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Python 3.12 Guide.pdf",
+          "destination_name": "Python 3.12 Guide.pdf",
+          "category": "Computer & ICT/Programming/Python",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Python_Machine-Learning_Guide.pdf",
+          "destination_name": "Python_Machine-Learning_Guide.pdf",
+          "category": "Computer & ICT/Programming/Python",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Report--Q3__2025.pdf",
+          "destination_name": "Report Q3 2025.pdf",
+          "category": "Business/Finance/Tax Returns",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "scan_0007.pdf",
+          "destination_name": "Public Health Field Notes.pdf",
+          "category": "Health/Public Health",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "Африка_История.pdf",
+          "destination_name": "Африка_История.pdf",
+          "category": "History/Africa",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        }
+      ],
+      "destinations": [
+        {
+          "source": "2024_KRA_VAT_Returns.pdf",
+          "destination_name": "2024_KRA_VAT_Returns.pdf",
+          "category": "Business/Finance/Tax Returns",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Report--Q3__2025.pdf",
+          "destination_name": "Report Q3 2025.pdf",
+          "category": "Business/Finance/Tax Returns",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "Python 3.12 Guide.pdf",
+          "destination_name": "Python 3.12 Guide.pdf",
+          "category": "Computer & ICT/Programming/Python",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Python_Machine-Learning_Guide.pdf",
+          "destination_name": "Python_Machine-Learning_Guide.pdf",
+          "category": "Computer & ICT/Programming/Python",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "%E2%80%94%20%F0%9F%93%9A.pdf",
+          "destination_name": "Public Health Field Notes 2025.pdf",
+          "category": "Health/Public Health",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "scan_0007.pdf",
+          "destination_name": "Public Health Field Notes.pdf",
+          "category": "Health/Public Health",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "0019283746.pdf",
+          "destination_name": "East Africa Oral History.pdf",
+          "category": "History/Africa",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "Африка_История.pdf",
+          "destination_name": "Африка_История.pdf",
+          "category": "History/Africa",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Café_Menus_2025.pdf",
+          "destination_name": "Café_Menus_2025.pdf",
+          "category": "Travel/East Africa",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "a7421b8d89ce45678270.pdf",
+          "destination_name": "a7421b8d89ce45678270.pdf",
+          "category": "Uncategorized",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": false
+        }
+      ],
+      "preview_scores": {
+        "files": 10,
+        "exact_name_matches": 4,
+        "exact_category_matches": 10,
+        "renamed": 4,
+        "incorrect_changes": 2
+      },
+      "destination_scores": {
+        "files": 10,
+        "exact_name_matches": 4,
+        "exact_category_matches": 10,
+        "renamed": 4,
+        "incorrect_changes": 2
+      },
+      "failed_moves": 0,
+      "integrity": {
+        "every_file_previewed": true,
+        "preview_preserved_inputs": true,
+        "all_hashes_preserved_once": true,
+        "all_sources_moved": true,
+        "no_failed_moves": true,
+        "expected_classifier_calls": true
+      }
+    },
+    {
+      "repetition": 3,
+      "preview_seconds": 0.004113400005735457,
+      "apply_seconds": 0.015894199983449653,
+      "apply_mode": "reclassify_and_move",
+      "classifier_batches": {
+        "preview": 1,
+        "apply": 1
+      },
+      "preview": [
+        {
+          "source": "%E2%80%94%20%F0%9F%93%9A.pdf",
+          "destination_name": "Public Health Field Notes 2025.pdf",
+          "category": "Health/Public Health",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "0019283746.pdf",
+          "destination_name": "East Africa Oral History.pdf",
+          "category": "History/Africa",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "2024_KRA_VAT_Returns.pdf",
+          "destination_name": "2024_KRA_VAT_Returns.pdf",
+          "category": "Business/Finance/Tax Returns",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "a7421b8d89ce45678270.pdf",
+          "destination_name": "a7421b8d89ce45678270.pdf",
+          "category": "Uncategorized",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Café_Menus_2025.pdf",
+          "destination_name": "Café_Menus_2025.pdf",
+          "category": "Travel/East Africa",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Python 3.12 Guide.pdf",
+          "destination_name": "Python 3.12 Guide.pdf",
+          "category": "Computer & ICT/Programming/Python",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Python_Machine-Learning_Guide.pdf",
+          "destination_name": "Python_Machine-Learning_Guide.pdf",
+          "category": "Computer & ICT/Programming/Python",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Report--Q3__2025.pdf",
+          "destination_name": "Report Q3 2025.pdf",
+          "category": "Business/Finance/Tax Returns",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "scan_0007.pdf",
+          "destination_name": "Public Health Field Notes.pdf",
+          "category": "Health/Public Health",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "Африка_История.pdf",
+          "destination_name": "Африка_История.pdf",
+          "category": "History/Africa",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        }
+      ],
+      "destinations": [
+        {
+          "source": "2024_KRA_VAT_Returns.pdf",
+          "destination_name": "2024_KRA_VAT_Returns.pdf",
+          "category": "Business/Finance/Tax Returns",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Report--Q3__2025.pdf",
+          "destination_name": "Report Q3 2025.pdf",
+          "category": "Business/Finance/Tax Returns",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "Python 3.12 Guide.pdf",
+          "destination_name": "Python 3.12 Guide.pdf",
+          "category": "Computer & ICT/Programming/Python",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Python_Machine-Learning_Guide.pdf",
+          "destination_name": "Python_Machine-Learning_Guide.pdf",
+          "category": "Computer & ICT/Programming/Python",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "%E2%80%94%20%F0%9F%93%9A.pdf",
+          "destination_name": "Public Health Field Notes 2025.pdf",
+          "category": "Health/Public Health",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "scan_0007.pdf",
+          "destination_name": "Public Health Field Notes.pdf",
+          "category": "Health/Public Health",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "0019283746.pdf",
+          "destination_name": "East Africa Oral History.pdf",
+          "category": "History/Africa",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "Африка_История.pdf",
+          "destination_name": "Африка_История.pdf",
+          "category": "History/Africa",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Café_Menus_2025.pdf",
+          "destination_name": "Café_Menus_2025.pdf",
+          "category": "Travel/East Africa",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "a7421b8d89ce45678270.pdf",
+          "destination_name": "a7421b8d89ce45678270.pdf",
+          "category": "Uncategorized",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": false
+        }
+      ],
+      "preview_scores": {
+        "files": 10,
+        "exact_name_matches": 4,
+        "exact_category_matches": 10,
+        "renamed": 4,
+        "incorrect_changes": 2
+      },
+      "destination_scores": {
+        "files": 10,
+        "exact_name_matches": 4,
+        "exact_category_matches": 10,
+        "renamed": 4,
+        "incorrect_changes": 2
+      },
+      "failed_moves": 0,
+      "integrity": {
+        "every_file_previewed": true,
+        "preview_preserved_inputs": true,
+        "all_hashes_preserved_once": true,
+        "all_sources_moved": true,
+        "no_failed_moves": true,
+        "expected_classifier_calls": true
+      }
+    },
+    {
+      "repetition": 4,
+      "preview_seconds": 0.0041495000186841935,
+      "apply_seconds": 0.019338799989782274,
+      "apply_mode": "reclassify_and_move",
+      "classifier_batches": {
+        "preview": 1,
+        "apply": 1
+      },
+      "preview": [
+        {
+          "source": "%E2%80%94%20%F0%9F%93%9A.pdf",
+          "destination_name": "Public Health Field Notes 2025.pdf",
+          "category": "Health/Public Health",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "0019283746.pdf",
+          "destination_name": "East Africa Oral History.pdf",
+          "category": "History/Africa",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "2024_KRA_VAT_Returns.pdf",
+          "destination_name": "2024_KRA_VAT_Returns.pdf",
+          "category": "Business/Finance/Tax Returns",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "a7421b8d89ce45678270.pdf",
+          "destination_name": "a7421b8d89ce45678270.pdf",
+          "category": "Uncategorized",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Café_Menus_2025.pdf",
+          "destination_name": "Café_Menus_2025.pdf",
+          "category": "Travel/East Africa",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Python 3.12 Guide.pdf",
+          "destination_name": "Python 3.12 Guide.pdf",
+          "category": "Computer & ICT/Programming/Python",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Python_Machine-Learning_Guide.pdf",
+          "destination_name": "Python_Machine-Learning_Guide.pdf",
+          "category": "Computer & ICT/Programming/Python",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Report--Q3__2025.pdf",
+          "destination_name": "Report Q3 2025.pdf",
+          "category": "Business/Finance/Tax Returns",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "scan_0007.pdf",
+          "destination_name": "Public Health Field Notes.pdf",
+          "category": "Health/Public Health",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "Африка_История.pdf",
+          "destination_name": "Африка_История.pdf",
+          "category": "History/Africa",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        }
+      ],
+      "destinations": [
+        {
+          "source": "2024_KRA_VAT_Returns.pdf",
+          "destination_name": "2024_KRA_VAT_Returns.pdf",
+          "category": "Business/Finance/Tax Returns",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Report--Q3__2025.pdf",
+          "destination_name": "Report Q3 2025.pdf",
+          "category": "Business/Finance/Tax Returns",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "Python 3.12 Guide.pdf",
+          "destination_name": "Python 3.12 Guide.pdf",
+          "category": "Computer & ICT/Programming/Python",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Python_Machine-Learning_Guide.pdf",
+          "destination_name": "Python_Machine-Learning_Guide.pdf",
+          "category": "Computer & ICT/Programming/Python",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "%E2%80%94%20%F0%9F%93%9A.pdf",
+          "destination_name": "Public Health Field Notes 2025.pdf",
+          "category": "Health/Public Health",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "scan_0007.pdf",
+          "destination_name": "Public Health Field Notes.pdf",
+          "category": "Health/Public Health",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "0019283746.pdf",
+          "destination_name": "East Africa Oral History.pdf",
+          "category": "History/Africa",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "Африка_История.pdf",
+          "destination_name": "Африка_История.pdf",
+          "category": "History/Africa",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Café_Menus_2025.pdf",
+          "destination_name": "Café_Menus_2025.pdf",
+          "category": "Travel/East Africa",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "a7421b8d89ce45678270.pdf",
+          "destination_name": "a7421b8d89ce45678270.pdf",
+          "category": "Uncategorized",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": false
+        }
+      ],
+      "preview_scores": {
+        "files": 10,
+        "exact_name_matches": 4,
+        "exact_category_matches": 10,
+        "renamed": 4,
+        "incorrect_changes": 2
+      },
+      "destination_scores": {
+        "files": 10,
+        "exact_name_matches": 4,
+        "exact_category_matches": 10,
+        "renamed": 4,
+        "incorrect_changes": 2
+      },
+      "failed_moves": 0,
+      "integrity": {
+        "every_file_previewed": true,
+        "preview_preserved_inputs": true,
+        "all_hashes_preserved_once": true,
+        "all_sources_moved": true,
+        "no_failed_moves": true,
+        "expected_classifier_calls": true
+      }
+    },
+    {
+      "repetition": 5,
+      "preview_seconds": 0.004309299984015524,
+      "apply_seconds": 0.01584259999799542,
+      "apply_mode": "reclassify_and_move",
+      "classifier_batches": {
+        "preview": 1,
+        "apply": 1
+      },
+      "preview": [
+        {
+          "source": "%E2%80%94%20%F0%9F%93%9A.pdf",
+          "destination_name": "Public Health Field Notes 2025.pdf",
+          "category": "Health/Public Health",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "0019283746.pdf",
+          "destination_name": "East Africa Oral History.pdf",
+          "category": "History/Africa",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "2024_KRA_VAT_Returns.pdf",
+          "destination_name": "2024_KRA_VAT_Returns.pdf",
+          "category": "Business/Finance/Tax Returns",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "a7421b8d89ce45678270.pdf",
+          "destination_name": "a7421b8d89ce45678270.pdf",
+          "category": "Uncategorized",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Café_Menus_2025.pdf",
+          "destination_name": "Café_Menus_2025.pdf",
+          "category": "Travel/East Africa",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Python 3.12 Guide.pdf",
+          "destination_name": "Python 3.12 Guide.pdf",
+          "category": "Computer & ICT/Programming/Python",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Python_Machine-Learning_Guide.pdf",
+          "destination_name": "Python_Machine-Learning_Guide.pdf",
+          "category": "Computer & ICT/Programming/Python",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Report--Q3__2025.pdf",
+          "destination_name": "Report Q3 2025.pdf",
+          "category": "Business/Finance/Tax Returns",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "scan_0007.pdf",
+          "destination_name": "Public Health Field Notes.pdf",
+          "category": "Health/Public Health",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "Африка_История.pdf",
+          "destination_name": "Африка_История.pdf",
+          "category": "History/Africa",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        }
+      ],
+      "destinations": [
+        {
+          "source": "2024_KRA_VAT_Returns.pdf",
+          "destination_name": "2024_KRA_VAT_Returns.pdf",
+          "category": "Business/Finance/Tax Returns",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Report--Q3__2025.pdf",
+          "destination_name": "Report Q3 2025.pdf",
+          "category": "Business/Finance/Tax Returns",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "Python 3.12 Guide.pdf",
+          "destination_name": "Python 3.12 Guide.pdf",
+          "category": "Computer & ICT/Programming/Python",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Python_Machine-Learning_Guide.pdf",
+          "destination_name": "Python_Machine-Learning_Guide.pdf",
+          "category": "Computer & ICT/Programming/Python",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "%E2%80%94%20%F0%9F%93%9A.pdf",
+          "destination_name": "Public Health Field Notes 2025.pdf",
+          "category": "Health/Public Health",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "scan_0007.pdf",
+          "destination_name": "Public Health Field Notes.pdf",
+          "category": "Health/Public Health",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "0019283746.pdf",
+          "destination_name": "East Africa Oral History.pdf",
+          "category": "History/Africa",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": true
+        },
+        {
+          "source": "Африка_История.pdf",
+          "destination_name": "Африка_История.pdf",
+          "category": "History/Africa",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "Café_Menus_2025.pdf",
+          "destination_name": "Café_Menus_2025.pdf",
+          "category": "Travel/East Africa",
+          "name_matches": false,
+          "category_matches": true,
+          "renamed": false
+        },
+        {
+          "source": "a7421b8d89ce45678270.pdf",
+          "destination_name": "a7421b8d89ce45678270.pdf",
+          "category": "Uncategorized",
+          "name_matches": true,
+          "category_matches": true,
+          "renamed": false
+        }
+      ],
+      "preview_scores": {
+        "files": 10,
+        "exact_name_matches": 4,
+        "exact_category_matches": 10,
+        "renamed": 4,
+        "incorrect_changes": 2
+      },
+      "destination_scores": {
+        "files": 10,
+        "exact_name_matches": 4,
+        "exact_category_matches": 10,
+        "renamed": 4,
+        "incorrect_changes": 2
+      },
+      "failed_moves": 0,
+      "integrity": {
+        "every_file_previewed": true,
+        "preview_preserved_inputs": true,
+        "all_hashes_preserved_once": true,
+        "all_sources_moved": true,
+        "no_failed_moves": true,
+        "expected_classifier_calls": true
+      }
+    }
+  ],
+  "local": {
+    "supported": false
+  },
+  "integrity_failures": []
+}

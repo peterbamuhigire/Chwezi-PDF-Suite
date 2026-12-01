@@ -1,0 +1,154 @@
+{
+  "schema_version": 1,
+  "started_utc": "2026-12-01T20:04:45.583532+00:00",
+  "revision": "9ed2f1c308d18d1ebb5d82776785c9a8f1400a13",
+  "harness_sha256": "273427428acdf76cc9403d15f709d59fab903725679f512812e2e92299a4c3e2",
+  "implementation_sha256": {
+    "pdf_signature.py": "1911d4d2b6d3f1ead251db61d10b54ada1f9a2a2bb247457692c8f5da3dafdc5",
+    "documents_to_markdown.py": "d66fa9212ff5743a0916d68320e4dfe3a2505a62ea189574b722d2a4c86ec542"
+  },
+  "platform": {
+    "os": "Windows",
+    "os_release": "11",
+    "architecture": "AMD64",
+    "python": "3.12.10"
+  },
+  "packages": {
+    "pypdf": "6.21.4",
+    "Pillow": "13.0.0",
+    "reportlab": "5.0.0",
+    "pdfplumber": "0.11.10",
+    "pdfminer.six": "20260107"
+  },
+  "fixture_sha256": {
+    "80-pages.pdf": "c0b4efbf9a5586475ea150ad4da0040f111573ad94e56e80ebb2f5590e3df771",
+    "3-pages.pdf": "441a9e7ea9579af32d4829e10fb1804a3556a8c64892184d21a91bd05e138308",
+    "signature.png": "0e42215f2f0d3c7743d2c14dc7dac98260d20d73b835e7e70b13c3a6ce6ba7db"
+  },
+  "repetitions": 9,
+  "sign_backend": "pypdf",
+  "records": [
+    {
+      "repetition": 1,
+      "sign_seconds": 0.05789190001087263,
+      "signed_pages": 80,
+      "sign_ok": true,
+      "signed_bytes": 207809,
+      "convert_seconds": 0.05087720000301488,
+      "markdown_sha256": "81bab05e5da10d7af14e1d38bf25e25bd9dd590ff25c2246aad9a2296c9794a9",
+      "text_lines_observed": 90,
+      "convert_ok": true,
+      "convert_peak_python_bytes": 1710090,
+      "sources_unchanged": true
+    },
+    {
+      "repetition": 2,
+      "sign_seconds": 0.05152160002035089,
+      "signed_pages": 80,
+      "sign_ok": true,
+      "signed_bytes": 207809,
+      "convert_seconds": 0.048720199993113056,
+      "markdown_sha256": "81bab05e5da10d7af14e1d38bf25e25bd9dd590ff25c2246aad9a2296c9794a9",
+      "text_lines_observed": 90,
+      "convert_ok": true,
+      "convert_peak_python_bytes": 1708353,
+      "sources_unchanged": true
+    },
+    {
+      "repetition": 3,
+      "sign_seconds": 0.05175700000836514,
+      "signed_pages": 80,
+      "sign_ok": true,
+      "signed_bytes": 207809,
+      "convert_seconds": 0.05119539998122491,
+      "markdown_sha256": "81bab05e5da10d7af14e1d38bf25e25bd9dd590ff25c2246aad9a2296c9794a9",
+      "text_lines_observed": 90,
+      "convert_ok": true,
+      "convert_peak_python_bytes": 1708261,
+      "sources_unchanged": true
+    },
+    {
+      "repetition": 4,
+      "sign_seconds": 0.05114359999424778,
+      "signed_pages": 80,
+      "sign_ok": true,
+      "signed_bytes": 207809,
+      "convert_seconds": 0.0507289000088349,
+      "markdown_sha256": "81bab05e5da10d7af14e1d38bf25e25bd9dd590ff25c2246aad9a2296c9794a9",
+      "text_lines_observed": 90,
+      "convert_ok": true,
+      "convert_peak_python_bytes": 1707055,
+      "sources_unchanged": true
+    },
+    {
+      "repetition": 5,
+      "sign_seconds": 0.05095099998288788,
+      "signed_pages": 80,
+      "sign_ok": true,
+      "signed_bytes": 207809,
+      "convert_seconds": 0.0471448999887798,
+      "markdown_sha256": "81bab05e5da10d7af14e1d38bf25e25bd9dd590ff25c2246aad9a2296c9794a9",
+      "text_lines_observed": 90,
+      "convert_ok": true,
+      "convert_peak_python_bytes": 1707606,
+      "sources_unchanged": true
+    },
+    {
+      "repetition": 6,
+      "sign_seconds": 0.12237590001313947,
+      "signed_pages": 80,
+      "sign_ok": true,
+      "signed_bytes": 207809,
+      "convert_seconds": 0.10217769999871962,
+      "markdown_sha256": "81bab05e5da10d7af14e1d38bf25e25bd9dd590ff25c2246aad9a2296c9794a9",
+      "text_lines_observed": 90,
+      "convert_ok": true,
+      "convert_peak_python_bytes": 1708285,
+      "sources_unchanged": true
+    },
+    {
+      "repetition": 7,
+      "sign_seconds": 0.08292879999498837,
+      "signed_pages": 80,
+      "sign_ok": true,
+      "signed_bytes": 207809,
+      "convert_seconds": 0.0651404999953229,
+      "markdown_sha256": "81bab05e5da10d7af14e1d38bf25e25bd9dd590ff25c2246aad9a2296c9794a9",
+      "text_lines_observed": 90,
+      "convert_ok": true,
+      "convert_peak_python_bytes": 1703497,
+      "sources_unchanged": true
+    },
+    {
+      "repetition": 8,
+      "sign_seconds": 0.04914079999434762,
+      "signed_pages": 80,
+      "sign_ok": true,
+      "signed_bytes": 207809,
+      "convert_seconds": 0.04904250000254251,
+      "markdown_sha256": "81bab05e5da10d7af14e1d38bf25e25bd9dd590ff25c2246aad9a2296c9794a9",
+      "text_lines_observed": 90,
+      "convert_ok": true,
+      "convert_peak_python_bytes": 1702852,
+      "sources_unchanged": true
+    },
+    {
+      "repetition": 9,
+      "sign_seconds": 0.04971660001319833,
+      "signed_pages": 80,
+      "sign_ok": true,
+      "signed_bytes": 207809,
+      "convert_seconds": 0.048621199995977804,
+      "markdown_sha256": "81bab05e5da10d7af14e1d38bf25e25bd9dd590ff25c2246aad9a2296c9794a9",
+      "text_lines_observed": 90,
+      "convert_ok": true,
+      "convert_peak_python_bytes": 1706266,
+      "sources_unchanged": true
+    }
+  ],
+  "median_successful": {
+    "sign_seconds": 0.05152160002035089,
+    "convert_seconds": 0.0507289000088349,
+    "convert_peak_python_bytes": 1707606
+  }
+}

@@ -13,7 +13,7 @@ individual failures and opens the library's organization log.
 | Incoming PDF | Information available | Proposed name |
 | --- | --- | --- |
 | `Quarterly___Report@@.pdf` | Filename | `Quarterly Report.pdf` |
-| `%E2%80%94%20%F0%9F%93%9A.pdf` | Decodes to symbols only, title ?Public Health Field Notes? | `Public Health Field Notes.pdf` |
+| `%E2%80%94%20%F0%9F%93%9A.pdf` | Decodes to symbols only, embedded title “Public Health Field Notes” | `Public Health Field Notes.pdf` |
 | `Field%20Guide.pdf` | Filename | `Field Guide.pdf` |
 | `123456789.pdf` | Embedded title “Lake Victoria Survey” | `Lake Victoria Survey.pdf` |
 | `C++ 2.1 – résumé (2024).pdf` | Descriptive filename | `C++ 2.1 – résumé (2024).pdf` |

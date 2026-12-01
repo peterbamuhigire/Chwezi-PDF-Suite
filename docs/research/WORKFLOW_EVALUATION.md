@@ -226,8 +226,8 @@ are **NOT ASSESSED** until the responsible owner records them.
 
 ## Observation schema
 
-Append one row per participant × version × task to
-`docs/research/workflow-observations.csv`. Use ISO 8601 timestamps, seconds for
+Copy the [blank observation template](workflow-observations.csv) to the private study
+store. Append one row per participant × version × task to that copy. Use ISO 8601 timestamps, seconds for
 durations, bytes for memory, integer counts for retries/errors/corrections, and
 UTF-8 CSV. Empty values mean missing only when `missing_reason` is supplied;
 use `not_assessable` for an oracle that cannot be judged. Keep raw event logs
@@ -235,6 +235,15 @@ outside the repository and link them by `run_id`.
 
 The CSV header is intentionally blank of observations. It is a data contract,
 not a result.
+
+| Field group | Recording convention |
+| --- | --- |
+| Assignment | Keep `run_id` unique. Record the full Git SHA, task-set ID, fixture ID, assignment order and randomization seed. |
+| Time | `elapsed_seconds` includes interruptions. Record their duration separately. Use `latency_seconds` for the operation from button press to completion. |
+| Completion and assistance | Encode success, fidelity and independence as 1 or 0 when assessable. Preserve failed, abandoned and timed-out trials. Count hints, help requests and retries separately. |
+| Filenames | Keep per-file blinded ratings in the private event record. Each rater scores 1 if the proposed name meets all four criteria above, otherwise 0. Task-level exact match and rater scores are proportions of judged names, from 0 to 1. Record the adjudicated proportion and denominator in the linked event record. |
+| Categories | Record the numerator in `category_correct_count` and the denominator in `category_eligible_count`. Their ratio is `category_accuracy`. A denominator of zero gives a missing value. |
+| Integrity and errors | Record expected and observed page counts, digest algorithm (SHA-256), and applicable loss, overwrite and wrong-name counts. For inapplicable metrics leave the value empty and identify the group in `not_assessable_reason`. Keep error messages free of paths or document text. |
 
 ## Current evidence and gaps
 

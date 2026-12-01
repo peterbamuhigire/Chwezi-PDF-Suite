@@ -1,44 +1,68 @@
 # Document workflow Kaizen, 1 December 2026
 
-Baseline commit `37eb1fe`. The three tasks were filing an incoming folder under readable names,
+Baseline commit `37eb1fe3a795a8f98741d821844011a8548e9fec`. Candidate application and
+benchmark commit `9ed2f1c308d18d1ebb5d82776785c9a8f1400a13`.
+The three tasks were filing an incoming folder under readable names,
 placing a visual signature on selected pages, and converting documents to Markdown. Desktop
 reviewers need to see what will move before applying a batch. The original organizer printed
 category totals and classified the files again when switching from preview to a real run.
 
 ## Results on synthetic documents
 
-Windows, CPython 3.12.10, pypdf 6.21.4, Pillow 13.0.0 and pdfplumber 0.11.10. Each checkout ran
-in its own Python process with the same installed libraries and deterministic inputs. Values are
-medians of nine runs. Conversion memory was measured in a separate pass with tracemalloc.
+Windows 11 x64, Intel Core i7-1355U, 15.72 GiB installed usable RAM, Balanced power plan.
+Both conditions used the same Python 3.12.10 environment with candidate-locked pypdf 6.21.4,
+Pillow 13.0.0, ReportLab 5.0.0 and pdfplumber 0.11.10. Each checkout ran in a separate process.
+Fixtures were regenerated deterministically. For each harness the baseline ran first, followed
+by the candidate. No warm-up runs were discarded. Ordinary background activity was uncontrolled.
+This comparison isolates application code at a common set of dependency versions.
 
 | Measure | Baseline | Changed | Observed difference |
 | --- | ---: | ---: | ---: |
-| Stamp 80 equal-size text pages with pypdf | 177.2 ms | 49.7 ms | 72% less elapsed time |
-| Convert 3 text pages, 30 lines per page | 51.7 ms | 48.2 ms | 7% less elapsed time |
-| Peak traced Python allocations during conversion | 4.16 MiB | 1.63 MiB | 61% lower |
+| Stamp 80 equal-size text pages with pypdf | 179.26 ms | 51.52 ms | 71.3% less elapsed time |
+| Convert 3 text pages, 30 lines per page | 52.49 ms | 50.73 ms | 3.3% less elapsed time in this run |
+| Peak traced Python allocations during conversion | 4,360,913 bytes | 1,707,606 bytes | 60.8% lower |
+| Accepted destination names with fixed classifier replies | 4/10 | 10/10 | Six additional exact matches |
+| Classification batches for preview and then move | 2 | 1 | One fewer invocation per ten-file review |
+| Preview plus move with a zero-network-latency classifier | 20.15 ms | 24.92 ms | 4.77 ms more elapsed time |
 
-All 80 signed pages had stamp resources. The Markdown output hash matched across revisions.
-The small conversion time difference is sensitive to machine load. An earlier five-run trial
-alongside a desktop build measured 63 ms and 80 ms respectively. The memory reduction was
-consistent across both trials. Peak Python allocations exclude native allocations and process RSS.
+Document timings are medians of nine measured repetitions per revision. The signing timer
+covers the file operation. A separate read of the output found stamp resources on all 80 pages.
+All 18 conversions retained the 90 expected lines in order and produced the same Markdown
+SHA-256, `81bab05e5da10d7af14e1d38bf25e25bd9dd590ff25c2246aad9a2296c9794a9`.
+All source hashes were unchanged. Conversion memory was measured in a separate, traced pass
+after garbage collection. Native allocations and process RSS are outside that measure.
+The small conversion-time difference reversed in an exploratory run under build load.
+Treat the conversion time result as inconclusive. [Baseline document runs](../research/evidence/2026-12-01/baseline-documents.json) · [Candidate document runs](../research/evidence/2026-12-01/candidate-documents.json)
 
-To repeat from this checkout, pass the baseline's source directory to the first command. Use
-the same Python environment for both commands.
+Sorting used five repetitions of the same ten authored files, five category paths, identical
+fixed classification replies and disabled opening-text analysis. Pairing observed outputs to
+sources by SHA-256 verified all ten arrived exactly once in each repetition. Both versions
+filed the fixed replies into the expected categories. The candidate also normalized display
+names and used embedded titles. The harness counted calls at the batch-classifier boundary.
+Selecting a paid provider can introduce additional network time, retries and charges. Those
+costs were not measured. The timing above is the median of per-run preview-plus-apply totals.
+The additional local work in this setup makes a general sorting speedup claim unwarranted.
+[Baseline sorting runs](../research/evidence/2026-12-01/baseline-sorting.json) · [Candidate sorting runs](../research/evidence/2026-12-01/candidate-sorting.json)
 
-```shell
-python scripts/benchmark_document_workflows.py --project-root /path/to/baseline --repeats 9
-python scripts/benchmark_document_workflows.py --project-root . --repeats 9
-```
+In the candidate's separate offline-only preview, 10/10 names and 7/10 folders matched.
+An oral history of East Africa matched the travel folder, and the café menu and Cyrillic
+history title went to Uncategorized. This illustrates where operator folder edits help.
+The symbol-only URL-encoded filename was a development case that informed a fix. These ten
+files have no standing as a held-out sample, and repeating them does not increase the
+accuracy denominator. [Fixture definitions](../research/sorting-fixtures.json)
+
+To repeat the measurements, use the PowerShell commands in the [evaluation protocol](../research/WORKFLOW_EVALUATION.md).
+Both harnesses save per-run JSON, implementation and fixture hashes and package versions.
+Source hashes refer to actual checkout bytes, so check Git line-ending settings when comparing
+across operating systems. Record human trials in a private copy of the [observation template](../research/workflow-observations.csv).
 
 ## Algorithm and evidence
 
 - **Sorting.** An inverted index maps words to category paths. Smoothed inverse document
   frequency weights rare words, with additional weight for the folder's final component and
-  for matches in the filename or title. This is a deterministic ranking rule. The local path
-  placed seven deliberately chosen labels as expected with the bundled 696-folder template,
-  including JavaScript, C++, C#, and an unmatched identifier. A warm index classified 1,050
-  repetitions of those inputs in 11 ms (median of seven runs, excluding PDF I/O). Accuracy on
-  an independently labelled library is unmeasured. [Information retrieval background](https://nlp.stanford.edu/IR-book/html/htmledition/inverse-document-frequency-1.html)
+  for matches in the filename or title. The rules support the bundled 696-folder template.
+  Whole-token regressions distinguish Java from JavaScript. Accuracy on an independently
+  labelled library is unmeasured. [Information retrieval background](https://nlp.stanford.edu/IR-book/html/htmledition/inverse-document-frequency-1.html)
 - **Naming and review.** Filename normalization, embedded titles and optional opening text
   feed the same preview for desktop and web. Applying selected desktop rows avoids a second
   provider request per classification batch. Existing destinations retain their contents.

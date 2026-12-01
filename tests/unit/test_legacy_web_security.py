@@ -213,3 +213,56 @@ def test_idle_sessions_are_evicted_with_their_uploads(client, monkeypatch) -> No
 
     assert state not in web_interface._server_state.values()
     assert not upload_path.exists()
+
+
+def test_local_preview_uses_original_unicode_upload_name(client, tmp_path):
+    from pypdf import PdfWriter
+
+    client.post(
+        "/api/settings", json={"ebooks_folder": str(tmp_path / "library"), "provider": "local"}
+    )
+    doc = BytesIO()
+    writer = PdfWriter()
+    writer.add_blank_page(200, 200)
+    writer.write(doc)
+    doc.seek(0)
+    [file] = client.post("/api/upload", data={"files": (doc, "Café___Menus.pdf")}).get_json()[
+        "files"
+    ]
+    [row] = client.post("/api/analyze", json={"files": [file]}).get_json()["results"]
+    assert row["filename"] == "Café___Menus.pdf"
+    assert row["rename"] == "Café Menus.pdf"
+    assert client.post("/api/organize", json={"files": [row]}).get_json()["moved_ids"] == [
+        file["id"]
+    ]
+    assert len(list((tmp_path / "library").rglob("Café Menus.pdf"))) == 1
+
+
+def test_same_name_signed_uploads_have_distinct_downloads(client, tmp_path):
+    from PIL import Image
+    from pypdf import PdfWriter
+
+    png = BytesIO()
+    Image.new("RGB", (40, 20), "black").save(png, "PNG")
+    png.seek(0)
+    client.post("/api/signature/upload-image", data={"signature": (png, "sig.png")})
+    uploads = []
+    for count in (1, 2):
+        writer = PdfWriter()
+        for _ in range(count):
+            writer.add_blank_page(400, 550)
+        data = BytesIO()
+        writer.write(data)
+        data.seek(0)
+        uploads.append((data, "minutes.pdf"))
+    files = client.post("/api/signature/upload-pdfs", data={"files": uploads}).get_json()["files"]
+    signed = client.post("/api/signature/process", json={"files": files}).get_json()["signed"]
+    assert len({item["download_id"] for item in signed}) == 2
+    for count, item in enumerate(signed, 1):
+        from pypdf import PdfReader
+
+        url = "/api/signature/download/" + item["download_id"]
+        with client.get(url) as response:
+            assert len(PdfReader(BytesIO(response.data)).pages) == count
+        with web_interface.app.test_client() as other:
+            assert other.get(url).status_code == 404

@@ -11,6 +11,7 @@ GUI entry points.
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import shutil
 import statistics
@@ -29,7 +30,6 @@ from xml.etree import ElementTree as ET
 import pdfplumber
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE, PP_PLACEHOLDER
-from pypdf import PdfReader
 
 SUPPORTED_EXTENSIONS = {".pdf", ".epub", ".docx", ".doc", ".pptx"}
 LIST_RE = re.compile(r"^(?P<marker>(?:[-*\u2022o])|(?:\d+[.)]))\s+(?P<text>.+)$")
@@ -416,14 +416,6 @@ def render_slide_markdown(index: int, slide: SlideContent) -> list[str]:
     return lines
 
 
-def metadata_title(reader: PdfReader) -> str:
-    try:
-        raw_title = getattr(reader.metadata, "title", "") or ""
-    except Exception:
-        raw_title = ""
-    return clean_text(raw_title)
-
-
 def looks_like_heading(line: PdfLine, body_size: float) -> bool:
     text = line.text
     if not text or len(text) > 100:
@@ -463,19 +455,24 @@ def group_words_into_lines(page, page_number: int) -> list[PdfLine]:
 
     words = sorted(words, key=lambda word: (round(word["top"], 1), word["x0"]))
     grouped: list[list[dict]] = []
+    current_top = 0.0
 
     for word in words:
         if not grouped:
             grouped.append([word])
+            current_top = float(word["top"])
             continue
 
         current = grouped[-1]
-        current_top = statistics.mean(item["top"] for item in current)
+        # Keep the running top on the group instead of recomputing a mean for
+        # every word.  The old nested scan became quadratic for long lines.
         tolerance = max(2.5, float(word.get("size", 10)) * 0.35)
         if abs(word["top"] - current_top) <= tolerance:
             current.append(word)
+            current_top = (current_top * (len(current) - 1) + word["top"]) / len(current)
         else:
             grouped.append([word])
+            current_top = float(word["top"])
 
     lines: list[PdfLine] = []
     for group in grouped:
@@ -505,11 +502,27 @@ def group_words_into_lines(page, page_number: int) -> list[PdfLine]:
     return lines
 
 
-def extract_lines(pdf_path: Path) -> list[PdfLine]:
+def extract_pdf_content(pdf_path: Path) -> tuple[str, list[PdfLine]]:
+    """Read the title and words together, releasing each page after extracting its lines."""
     lines: list[PdfLine] = []
     with pdfplumber.open(str(pdf_path)) as pdf:
+        metadata = pdf.metadata or {}
+        title = clean_text(str(metadata.get("Title", "") or metadata.get("title", "")))
         for page_number, page in enumerate(pdf.pages, start=1):
-            lines.extend(group_words_into_lines(page, page_number))
+            try:
+                lines.extend(group_words_into_lines(page, page_number))
+            finally:
+                # pdfplumber documents Page.close() as the mechanism for
+                # releasing layout caches while streaming large PDFs.
+                close_page = getattr(page, "close", None)
+                if callable(close_page):
+                    close_page()
+    return title, lines
+
+
+def extract_lines(pdf_path: Path) -> list[PdfLine]:
+    """Backward-compatible text-only PDF extraction helper."""
+    _title, lines = extract_pdf_content(pdf_path)
     return lines
 
 
@@ -659,12 +672,16 @@ def render_markdown(title: str, blocks: list[MarkdownBlock]) -> str:
 class DocumentToMarkdownConverter:
     supported_extensions = SUPPORTED_EXTENSIONS
 
+    def __init__(self):
+        self.last_failure_count = 0
+
     def extract_blocks(self, pdf_path: Path) -> tuple[str, list[MarkdownBlock]]:
-        reader = PdfReader(str(pdf_path))
+        metadata_title_value, lines = extract_pdf_content(pdf_path)
         fallback_title = (
-            metadata_title(reader) or pdf_path.stem.replace("_", " ").strip() or pdf_path.stem
+            metadata_title_value
+            or pdf_path.stem.replace("_", " ").strip()
+            or pdf_path.stem
         )
-        lines = extract_lines(pdf_path)
         title, blocks = lines_to_blocks(lines)
         if title == "Untitled Document":
             title = fallback_title
@@ -875,7 +892,22 @@ class DocumentToMarkdownConverter:
             title, blocks = self.extract_document_blocks(source_path)
             markdown = render_markdown(title, blocks)
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        output_path.write_text(markdown, encoding="utf-8")
+        # Keep failed writes from replacing a previously valid conversion or
+        # leaving a truncated output behind.  The temporary file is colocated so
+        # os.replace remains atomic on the target filesystem.
+        temporary_path: Path | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=output_path.parent,
+                prefix=f".{output_path.name}.", suffix=".tmp", delete=False
+            ) as handle:
+                temporary_path = Path(handle.name)
+                handle.write(markdown)
+            os.replace(temporary_path, output_path)
+            temporary_path = None
+        finally:
+            if temporary_path is not None:
+                temporary_path.unlink(missing_ok=True)
         return output_path
 
     def collect_inputs(self, input_path: Path) -> list[Path]:
@@ -928,6 +960,7 @@ class DocumentToMarkdownConverter:
         return output_path
 
     def convert(self, input_path: Path, output_dir: Path, progress_callback=None) -> list[Path]:
+        self.last_failure_count = 0
         files = self.collect_inputs(input_path)
         results: list[Path] = []
         failures: list[ConversionIssue] = []
@@ -974,6 +1007,7 @@ class DocumentToMarkdownConverter:
             if progress_callback:
                 progress_callback(index, len(files), source_path, result, None)
 
+        self.last_failure_count = len(failures)
         if failures and progress_callback:
             progress_callback(
                 len(results),
@@ -1011,7 +1045,7 @@ def launch_gui():
             self._status_kind = "info"
             self.icons.apply_window_icon(root, "app-documents-to-markdown")
             self.root.title("Documents to Markdown · Chwezi PDF Suite")
-            self.root.minsize(820, 650)
+            self.root.minsize(760, 560)
             self.theme = load_theme()
             self.palette = apply_ttk_theme(self.root, self.theme)
 
@@ -1028,7 +1062,7 @@ def launch_gui():
             self.root.after(100, self._drain_queue)
 
         def _build(self):
-            main = ttk.Frame(self.root, padding=24, style="App.TFrame")
+            main = ttk.Frame(self.root, padding=16, style="App.TFrame")
             main.grid(row=0, column=0, sticky="nsew")
             self.root.columnconfigure(0, weight=1)
             self.root.rowconfigure(0, weight=1)
@@ -1055,7 +1089,7 @@ def launch_gui():
 
             mode_frame = ttk.LabelFrame(
                 main,
-                text=" 01 · Choose the workload ",
+                text=" Input type ",
                 style="Card.TLabelframe",
             )
             mode_frame.grid(row=1, column=0, sticky="ew", pady=(0, 12))
@@ -1083,7 +1117,7 @@ def launch_gui():
 
             paths = ttk.LabelFrame(
                 main,
-                text=" 02 · Select source and destination ",
+                text=" Files and folders ",
                 style="Card.TLabelframe",
             )
             paths.grid(row=2, column=0, sticky="ew", pady=(0, 12))
@@ -1144,7 +1178,7 @@ def launch_gui():
             log_frame.rowconfigure(0, weight=1)
             self.log = scrolledtext.ScrolledText(
                 log_frame,
-                height=14,
+                height=10,
                 font=(MONO_FONT, 9),
                 padx=12,
                 pady=10,
@@ -1179,7 +1213,8 @@ def launch_gui():
                 "info": ("status", "circle-info"),
                 "loading": ("status", "loader-circle"),
                 "success": ("status", "circle-check"),
-                "error": ("status", "triangle-alert"),
+                "error": ("status", "circle-alert"),
+                "warning": ("status", "triangle-alert"),
             }
             group, name = status_icons[self._status_kind]
             status_icon = self.icons.tk(group, name, 16, self.theme)
@@ -1300,7 +1335,7 @@ def launch_gui():
                     output_dir,
                     progress_callback=progress_callback,
                 )
-                self.queue.put(("done", results))
+                self.queue.put(("done", (results, converter.last_failure_count)))
             except Exception as exc:
                 self.queue.put(("error", str(exc)))
 
@@ -1318,9 +1353,12 @@ def launch_gui():
                         self._set_status(message, "loading")
                         self._append_log(message)
                     elif kind == "done":
+                        results, failure_count = payload
                         self.progress.set(100)
-                        message = f"Finished. Created {len(payload)} Markdown file(s)."
-                        self._set_status(message, "success")
+                        message = f"Finished. Created {len(results)} Markdown file(s)."
+                        if failure_count:
+                            message += f" Skipped {failure_count} file(s). See Activity."
+                        self._set_status(message, "warning" if failure_count else "success")
                         self._append_log(message)
                         self.convert_btn.state(["!disabled"])
                         messagebox.showinfo("Conversion Complete", message)
@@ -1338,7 +1376,7 @@ def launch_gui():
     App(root)
     root.update_idletasks()
     width = max(root.winfo_reqwidth(), 900)
-    height = max(root.winfo_reqheight(), 690)
+    height = min(max(root.winfo_reqheight(), 630), root.winfo_screenheight() - 70)
     root.geometry(
         centered_geometry(
             width,
@@ -1381,7 +1419,7 @@ def run_cli(args) -> int:
 
     results = converter.convert(input_path, output_dir, progress_callback=progress_callback)
     print(f"Created {len(results)} Markdown file(s) in {output_dir}")
-    return 0
+    return 1 if converter.last_failure_count else 0
 
 
 def main(argv=None) -> int:

@@ -2,6 +2,7 @@
 
 let uploadedFiles = [];
 let analysisResults = [];
+let savedProvider = 'local';
 let apiKeySaved = false;  // The server never returns the key itself.
 
 // Initialize on page load
@@ -13,6 +14,7 @@ function initializeApp() {
     syncThemeButton();
     setupDragDrop();
     setupFileInput();
+    setupSignatureDragDrop();
     loadSettings();
     updateAPIKeyLink();
 }
@@ -54,7 +56,8 @@ function escapeHtml(value) {
 function setupDragDrop() {
     const dropZone = document.getElementById('dropZone');
 
-    dropZone.addEventListener('click', () => {
+    dropZone.addEventListener('click', (event) => {
+        if (event.target.closest('input, button')) return;
         document.getElementById('fileInput').click();
     });
 
@@ -110,6 +113,7 @@ async function handleFiles(files) {
 
         if (data.success) {
             uploadedFiles = uploadedFiles.concat(data.files);
+            analysisResults = [];
             updateFileList();
             showToast(`Uploaded ${data.files.length} file(s)`, 'success');
         } else {
@@ -152,6 +156,7 @@ function updateFileList() {
 }
 
 function removeFile(index) {
+    analysisResults = [];
     uploadedFiles.splice(index, 1);
     updateFileList();
 }
@@ -159,6 +164,7 @@ function removeFile(index) {
 function clearFiles() {
     if (confirm('Clear all uploaded files?')) {
         uploadedFiles = [];
+        analysisResults = [];
         updateFileList();
     }
 }
@@ -172,7 +178,7 @@ async function analyzeFiles() {
 
     // Check settings
     const settings = await getSettings();
-    if (!settings.has_api_key || !settings.ebooks_folder) {
+    if ((!settings.has_api_key && settings.provider !== 'local') || !settings.ebooks_folder) {
         showToast('Please configure settings first', 'warning');
         showSettings();
         return;
@@ -204,36 +210,31 @@ async function analyzeFiles() {
 }
 
 function showResults() {
-    document.getElementById('uploadSection').style.display = 'none';
-    document.getElementById('resultsSection').style.display = 'block';
+    navigateTo('results');
 
     const resultsContainer = document.getElementById('results');
 
     resultsContainer.innerHTML = analysisResults.map((result, index) => `
         <div class="result-card ${result.approved ? 'approved' : ''}" id="result-${index}">
             <div class="result-header">
-                <div class="result-filename">
+                <label class="result-filename">
+                    <input type="checkbox" ${result.approved ? 'checked' : ''}
+                           onchange="setApproval(${index}, this.checked)">
                     ${iconMarkup('file-pdf')}${escapeHtml(result.filename)}
                     ${result.is_gibberish ? '<span class="gibberish-badge">Unclear filename</span>' : ''}
-                </div>
-                <div class="result-actions">
-                    <button class="btn btn-success" onclick="approveResult(${index})">${iconMarkup('circle-check')}Approve</button>
-                    <button class="btn btn-danger" onclick="rejectResult(${index})">${iconMarkup('ban')}Reject</button>
-                </div>
+                </label>
             </div>
             <div class="result-body">
                 <div class="result-field">
                     <span class="result-label">${iconMarkup('tag')}Category:</span>
-                    <input type="text" class="input result-value" value="${escapeHtml(result.category)}"
+                    <input type="text" class="input result-value" aria-label="Category for ${escapeHtml(result.filename)}" value="${escapeHtml(result.category)}"
                            onchange="updateCategory(${index}, this.value)">
                 </div>
-                ${result.rename ? `
                     <div class="result-field">
-                        <span class="result-label">${iconMarkup('pencil')}Rename to:</span>
-                        <input type="text" class="input result-value" value="${escapeHtml(result.rename)}"
+                        <span class="result-label">${iconMarkup('pencil')}Destination name:</span>
+                        <input type="text" class="input result-value" aria-label="Destination name for ${escapeHtml(result.filename)}" value="${escapeHtml(result.rename || result.filename)}"
                                onchange="updateRename(${index}, this.value)">
                     </div>
-                ` : ''}
                 <div class="result-field">
                     <span class="result-label">${iconMarkup('gauge')}Confidence:</span>
                     <span class="confidence-badge confidence-${result.confidence}">
@@ -243,27 +244,30 @@ function showResults() {
             </div>
         </div>
     `).join('');
+    syncMoveButton();
 }
 
-function approveResult(index) {
-    analysisResults[index].approved = true;
-    document.getElementById(`result-${index}`).classList.add('approved');
-    showToast('Approved', 'success');
+function syncMoveButton() {
+    const count = analysisResults.filter(result => result.approved).length;
+    const button = document.getElementById('moveApproved');
+    button.disabled = count === 0;
+    button.textContent = `Move selected (${count})`;
 }
 
-function rejectResult(index) {
-    analysisResults[index].approved = false;
-    document.getElementById(`result-${index}`).classList.remove('approved');
-    document.getElementById(`result-${index}`).classList.add('rejected');
-    showToast('Rejected', 'warning');
+function setApproval(index, approved) {
+    analysisResults[index].approved = approved;
+    document.getElementById(`result-${index}`).classList.toggle('approved', approved);
+    syncMoveButton();
 }
 
 function approveAll() {
-    analysisResults.forEach((_, index) => approveResult(index));
+    analysisResults.forEach(result => { result.approved = true; });
+    showResults();
 }
 
 function rejectAll() {
-    analysisResults.forEach((_, index) => rejectResult(index));
+    analysisResults.forEach(result => { result.approved = false; });
+    showResults();
 }
 
 function updateCategory(index, value) {
@@ -305,10 +309,12 @@ async function organizeApproved() {
                 showToast(`${data.failed.length} file(s) failed`, 'error');
             }
 
-            // Reset
-            uploadedFiles = [];
-            analysisResults = [];
-            showUpload();
+            const moved = new Set(data.moved_ids);
+            uploadedFiles = uploadedFiles.filter(file => !moved.has(file.id));
+            analysisResults = analysisResults.filter(file => !moved.has(file.id));
+            updateFileList();
+            if (analysisResults.length) showResults();
+            else showUpload();
         } else {
             showToast(data.error || 'Organization failed', 'error');
         }
@@ -328,7 +334,8 @@ async function saveSettings() {
         content_analysis: document.getElementById('contentAnalysis').checked
     };
 
-    if (!settings.ebooks_folder || (!settings.api_key && !apiKeySaved)) {
+    if (!settings.ebooks_folder || (settings.provider !== 'local' && !settings.api_key &&
+        !(apiKeySaved && settings.provider === savedProvider))) {
         showToast('Please fill in all required fields', 'warning');
         return;
     }
@@ -343,7 +350,10 @@ async function saveSettings() {
         const data = await response.json();
 
         if (data.success) {
-            apiKeySaved = apiKeySaved || Boolean(settings.api_key);
+            apiKeySaved = Boolean(settings.api_key) || (apiKeySaved && savedProvider === settings.provider);
+            savedProvider = settings.provider;
+            analysisResults = [];
+            updateAPIKeyLink();
             document.getElementById('apiKey').value = '';
             showToast('Settings saved!', 'success');
             showUpload();
@@ -367,6 +377,8 @@ async function loadSettings() {
             document.getElementById('provider').value = settings.provider;
         }
         document.getElementById('contentAnalysis').checked = Boolean(settings.content_analysis);
+        savedProvider = settings.provider;
+        updateAPIKeyLink();
         apiKeySaved = Boolean(settings.has_api_key);
         document.getElementById('apiKey').placeholder = apiKeySaved
             ? 'Key saved - leave blank to keep it'
@@ -391,26 +403,41 @@ function updateAPIKeyLink() {
         'deepseek': 'https://platform.deepseek.com/'
     };
 
+    const local = provider === 'local';
+    document.getElementById('providerKeyGroup').hidden = local;
+    document.getElementById('contentLabel').textContent = local
+        ? 'Read opening pages for unclear filenames'
+        : 'Send opening text of unclear PDFs to the provider';
+    document.getElementById('contentHelp').textContent = local
+        ? 'Local categorization keeps your documents on this computer.'
+        : 'Filenames, titles and authors are sent to the selected provider.';
+    if (local) return;
     link.href = links[provider];
     link.textContent = links[provider];
 }
 
-document.getElementById('provider').addEventListener('change', updateAPIKeyLink);
+document.getElementById('provider').addEventListener('change', () => {
+    document.getElementById('apiKey').value = '';
+    document.getElementById('contentAnalysis').checked = false;
+    updateAPIKeyLink();
+});
 
 // Navigation
 function showUpload() {
-    hideAllSections();
-    document.getElementById('uploadSection').style.display = 'block';
+    if (analysisResults.length) showResults();
+    else navigateTo('upload');
+}
+
+function showFileList() {
+    navigateTo('upload');
 }
 
 function showSettings() {
-    hideAllSections();
-    document.getElementById('settingsSection').style.display = 'block';
+    navigateTo('settings');
 }
 
 async function showBrowser() {
-    hideAllSections();
-    document.getElementById('browserSection').style.display = 'block';
+    navigateTo('browser');
 
     showProgress('Loading library...', '');
 
@@ -431,8 +458,7 @@ async function showBrowser() {
 }
 
 async function showStats() {
-    hideAllSections();
-    document.getElementById('statsSection').style.display = 'block';
+    navigateTo('stats');
 
     showProgress('Loading statistics...', '');
 
@@ -448,9 +474,14 @@ async function showStats() {
     }
 }
 
-function hideAllSections() {
+function navigateTo(name) {
     document.querySelectorAll('.section').forEach(section => {
-        section.style.display = 'none';
+        section.style.display = section.id === name + 'Section' ? 'block' : 'none';
+    });
+    const active = name === 'results' ? 'upload' : name;
+    document.querySelectorAll('nav [data-section]').forEach(button => {
+        if (button.dataset.section === active) button.setAttribute('aria-current', 'page');
+        else button.removeAttribute('aria-current');
     });
 }
 
@@ -547,7 +578,7 @@ function showToast(message, type = 'info') {
     icon.setAttribute('aria-hidden', 'true');
     toast.append(icon, document.createTextNode(message));
 
-    container.appendChild(toast);
+    container.replaceChildren(toast);
 
     setTimeout(() => {
         toast.remove();
@@ -582,9 +613,7 @@ let signatureConfig = {
 };
 
 function showSignature() {
-    hideAllSections();
-    document.getElementById('signatureSection').style.display = 'block';
-    setupSignatureDragDrop();
+    navigateTo('signature');
 }
 
 function setupSignatureDragDrop() {
@@ -684,6 +713,8 @@ async function uploadSignatureImage(file) {
         if (result.success) {
             signatureConfig.signatureImageName = result.filename;
             signatureConfig.signatureDimensions = result.dimensions;
+            if (signatureConfig.signatureImage) signatureConfig.signatureImage.close();
+            signatureConfig.signatureImage = await createImageBitmap(file);
 
             // Show preview
             document.getElementById('signaturePreviewArea').style.display = 'block';
@@ -846,8 +877,9 @@ function renderPreviewCanvas() {
     const sigHeight = sigWidth * aspectRatio;
 
     // Convert offsets to pixels
-    const xOffsetPx = signatureConfig.xOffset * 20; // Rough conversion
-    const yOffsetPx = signatureConfig.yOffset * 20;
+    const pixelsPerInch = pageWidth / (210 / 25.4);
+    const xOffsetPx = signatureConfig.xOffset * pixelsPerInch;
+    const yOffsetPx = signatureConfig.yOffset * pixelsPerInch;
 
     // Calculate position
     let x, y;
@@ -874,18 +906,13 @@ function renderPreviewCanvas() {
         const centerX = x + sigWidth / 2;
         const centerY = y + sigHeight / 2;
         ctx.translate(centerX, centerY);
-        ctx.rotate((signatureConfig.rotation * Math.PI) / 180);
+        ctx.rotate((-signatureConfig.rotation * Math.PI) / 180);
         ctx.translate(-centerX, -centerY);
     }
 
-    ctx.fillStyle = '#4285f4';
-    ctx.fillRect(x, y, sigWidth, sigHeight);
-
-    ctx.fillStyle = 'white';
-    ctx.font = 'bold 14px "Trebuchet MS"';
-    ctx.textAlign = 'center';
-    ctx.fillText('Signature', x + sigWidth / 2, y + sigHeight / 2 + 5);
-
+    if (signatureConfig.signatureImage) {
+        ctx.drawImage(signatureConfig.signatureImage, x, y, sigWidth, sigHeight);
+    }
     ctx.restore();
 }
 
@@ -942,7 +969,7 @@ async function processSignature() {
                                 ${iconMarkup('file-pdf')}<strong>${escapeHtml(file.filename)}</strong>
                                 <small>Pages signed: ${file.pages_signed} / ${file.total_pages}</small>
                             </div>
-                            <a href="/api/signature/download/${encodeURIComponent(file.filename)}" class="btn btn-sm btn-primary" download>
+                            <a href="/api/signature/download/${encodeURIComponent(file.download_id)}" class="btn btn-sm btn-primary" download>
                                 ${iconMarkup('download')}Download
                             </a>
                         </div>
@@ -982,6 +1009,7 @@ function clearSignPdfs() {
 }
 
 function resetSignature() {
+    if (signatureConfig.signatureImage) signatureConfig.signatureImage.close();
     signatureConfig = {
         signatureImage: null,
         signatureImageName: '',
@@ -1004,6 +1032,12 @@ function resetSignature() {
 
     document.getElementById('signatureInput').value = '';
     document.getElementById('pdfSignInput').value = '';
+
+    document.getElementById('pagesSelect').value = 'all';
+    document.getElementById('pagesRange').value = '';
+    document.getElementById('skipPages').value = '';
+    document.getElementById('pagesRangeGroup').style.display = 'none';
+    selectPosition('bottom-left');
 
     // Reset sliders
     document.getElementById('scaleSlider').value = 11;

@@ -1,63 +1,44 @@
 #!/usr/bin/env python3
-"""Chwezi PDF Suite launcher for source and frozen installations."""
+"""Desktop workspace for the source and installed Chwezi document tools."""
 
 from __future__ import annotations
 
 import subprocess
 import sys
-import threading
-import time
-import urllib.error
-import urllib.request
-import webbrowser
+import tkinter as tk
 from pathlib import Path
-from tkinter import messagebox
-
-import customtkinter as ctk
+from tkinter import messagebox, ttk
 
 from ui_icons import IconStore
-from ui_theme import BODY_FONT, DISPLAY_FONT, colour, load_theme, save_theme
+from ui_theme import BODY_FONT, apply_ttk_theme, load_theme, save_theme
 from window_geometry import centered_geometry
 
 SOURCE_DIR = Path(__file__).resolve().parent
-INITIAL_THEME = load_theme()
-ctk.set_appearance_mode(INITIAL_THEME)
-ctk.set_default_color_theme("blue")
 
 TOOLS = [
     {
-        "id": "organizer",
-        "code": "ORG",
+        "title": "Organize PDFs",
+        "description": "Review filenames and categories before moving PDFs to your library.",
+        "action": "Open organizer",
         "icon": "app-pdf-organizer",
-        "eyebrow": "LIBRARY WORKFLOW",
-        "title": "PDF Organizer",
-        "description": (
-            "Review, categorize, and move PDF collections in the dedicated batch organizer."
-        ),
         "script": "organize_batch.py",
         "executable": "ChweziOrganizer",
         "args": [],
     },
     {
-        "id": "signer",
-        "code": "SIGN",
+        "title": "Sign PDFs",
+        "description": "Place a signature image on selected pages of a file or a folder of PDFs.",
+        "action": "Open signer",
         "icon": "app-pdf-signer",
-        "eyebrow": "PDF FINISHING",
-        "title": "PDF Signer",
-        "description": (
-            "Place a PNG signature with precise page, position, scale, and opacity controls."
-        ),
         "script": "pdf_signature.py",
         "executable": "ChweziSigner",
         "args": [],
     },
     {
-        "id": "converter",
-        "code": "MD",
+        "title": "Convert to Markdown",
+        "description": "Extract structured text from PDF, Word, EPUB and PowerPoint documents.",
+        "action": "Open converter",
         "icon": "app-documents-to-markdown",
-        "eyebrow": "CONTENT EXTRACTION",
-        "title": "Documents to Markdown",
-        "description": "Turn PDF, Word, EPUB, and PowerPoint files into structured Markdown.",
         "script": "documents_to_markdown.py",
         "executable": "ChweziMarkdown",
         "args": ["--gui"],
@@ -70,320 +51,135 @@ def is_frozen() -> bool:
 
 
 def installed_directory() -> Path:
-    """Return the folder containing installed sibling executables."""
-
     if is_frozen():
         return Path(sys.executable).resolve().parent
     return SOURCE_DIR
 
 
-def command_for(tool: dict[str, object]) -> list[str]:
-    args = [str(value) for value in tool.get("args", [])]
+def command_for(tool: dict) -> list[str]:
     if is_frozen():
         suffix = ".exe" if sys.platform == "win32" else ""
         target = installed_directory() / f"{tool['executable']}{suffix}"
-        return [str(target), *args]
-    return [sys.executable, str(SOURCE_DIR / str(tool["script"])), *args]
+        return [str(target), *tool["args"]]
+    return [sys.executable, str(SOURCE_DIR / tool["script"]), *tool["args"]]
 
 
-class ToolCard(ctk.CTkFrame):
-    """A themed suite card with process-aware launch state."""
-
-    def __init__(self, master, tool: dict[str, object], icons: IconStore, **kwargs):
-        super().__init__(
-            master,
-            corner_radius=18,
-            fg_color=colour("surface_raised"),
-            border_width=1,
-            border_color=colour("border"),
-            **kwargs,
-        )
-        self.tool = tool
-        self.icons = icons
-        self.process: subprocess.Popen | None = None
-        self._build()
-        self._update_status(False)
-
-    def _build(self) -> None:
-        self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(3, weight=1)
-
-        top = ctk.CTkFrame(self, fg_color="transparent")
-        top.grid(row=0, column=0, sticky="ew", padx=20, pady=(20, 0))
-        top.grid_columnconfigure(1, weight=1)
-
-        tool_icon = self.icons.ctk("apps", str(self.tool["icon"]), 34)
-        ctk.CTkLabel(
-            top,
-            text="" if tool_icon else str(self.tool["code"]),
-            image=tool_icon,
-            width=52,
-            height=36,
-            corner_radius=10,
-            fg_color=colour("accent_soft"),
-            text_color=colour("accent"),
-            font=ctk.CTkFont(family=BODY_FONT, size=11, weight="bold"),
-        ).grid(row=0, column=0, sticky="w")
-        ctk.CTkLabel(
-            top,
-            text=str(self.tool["eyebrow"]),
-            text_color=colour("text_muted"),
-            font=ctk.CTkFont(family=BODY_FONT, size=10, weight="bold"),
-        ).grid(row=0, column=1, sticky="e")
-
-        ctk.CTkLabel(
-            self,
-            text=str(self.tool["title"]),
-            anchor="w",
-            text_color=colour("text_primary"),
-            font=ctk.CTkFont(family=DISPLAY_FONT, size=20, weight="bold"),
-        ).grid(row=1, column=0, sticky="ew", padx=20, pady=(22, 6))
-
-        ctk.CTkLabel(
-            self,
-            text=str(self.tool["description"]),
-            anchor="nw",
-            justify="left",
-            wraplength=205,
-            text_color=colour("text_muted"),
-            font=ctk.CTkFont(family=BODY_FONT, size=12),
-        ).grid(row=2, column=0, sticky="new", padx=20)
-
-        footer = ctk.CTkFrame(self, fg_color="transparent")
-        footer.grid(row=4, column=0, sticky="ew", padx=20, pady=(22, 20))
-        footer.grid_columnconfigure(0, weight=1)
-
-        self.status_badge = ctk.CTkLabel(
-            footer,
-            text="",
-            height=30,
-            corner_radius=9,
-            font=ctk.CTkFont(family=BODY_FONT, size=10, weight="bold"),
-        )
-        self.status_badge.grid(row=0, column=0, sticky="w")
-
-        self.launch_btn = ctk.CTkButton(
-            footer,
-            text="Open tool",
-            image=self.icons.ctk("navigation", "arrow-right", 15),
-            compound="right",
-            width=104,
-            height=38,
-            corner_radius=10,
-            fg_color=colour("accent"),
-            hover_color=colour("accent_hover"),
-            text_color=colour("accent_text"),
-            font=ctk.CTkFont(family=BODY_FONT, size=11, weight="bold"),
-            command=self._on_launch,
-        )
-        self.launch_btn.grid(row=0, column=1, sticky="e")
-
-    def _update_status(self, running: bool) -> None:
-        if running:
-            self.status_badge.configure(
-                text="  RUNNING  ",
-                image=self.icons.ctk("status", "circle-play", 13),
-                compound="left",
-                text_color=colour("success"),
-                fg_color=colour("success_soft"),
-            )
-            self.launch_btn.configure(text="Open again" if self.tool.get("url") else "Running")
-        else:
-            self.status_badge.configure(
-                text="  READY  ",
-                image=self.icons.ctk("status", "circle-check", 13),
-                compound="left",
-                text_color=colour("text_muted"),
-                fg_color=colour("surface_sunken"),
-            )
-            self.launch_btn.configure(text="Open tool", state="normal")
-
-    def _is_running(self) -> bool:
-        return self.process is not None and self.process.poll() is None
-
-    def _on_launch(self) -> None:
-        if self._is_running():
-            url = self.tool.get("url")
-            if url:
-                webbrowser.open(str(url))
-            return
-        self._launch()
-
-    def _launch(self) -> None:
-        command = command_for(self.tool)
-        target = Path(command[0])
-        if is_frozen() and not target.is_file():
-            messagebox.showerror(
-                "Tool not installed",
-                f"The installed tool is missing:\n\n{target}\n\nReinstall the suite to repair it.",
-            )
-            return
-        try:
-            self.process = subprocess.Popen(  # noqa: S603 - command targets declared suite apps.
-                command,
-                cwd=str(installed_directory()),
-                shell=False,
-                creationflags=(subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0),
-            )
-        except OSError as exc:
-            messagebox.showerror(
-                "Could not open tool",
-                f"{self.tool['title']} could not start.\n\n{exc}",
-            )
-            return
-
-        self._update_status(True)
-        if not self.tool.get("url"):
-            self.launch_btn.configure(state="disabled")
-        threading.Thread(target=self._monitor, daemon=True).start()
-        url = self.tool.get("url")
-        if url:
-            threading.Thread(target=self._open_when_ready, args=(str(url),), daemon=True).start()
-
-    def _open_when_ready(self, url: str) -> None:
-        if not url.startswith("http://127.0.0.1:"):
-            return
-        deadline = time.monotonic() + 15
-        while time.monotonic() < deadline and self._is_running():
-            try:
-                with urllib.request.urlopen(url, timeout=0.8):  # noqa: S310 - localhost only.
-                    webbrowser.open(url)
-                    return
-            except (urllib.error.URLError, TimeoutError, OSError):
-                time.sleep(0.35)
-
-    def _monitor(self) -> None:
-        while self._is_running():
-            time.sleep(0.8)
-        self.after(0, self._update_status, False)
-
-
-class App(ctk.CTk):
+class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.icons = IconStore()
-        self.icons.apply_window_icon(self, "app-chwezi-document-suite")
         self.withdraw()
         self.title("Chwezi PDF Suite")
-        self.resizable(False, False)
-        self._build()
+        self.icons = IconStore()
+        self.icons.apply_window_icon(self, "app-chwezi-document-suite")
+        self.mode = load_theme()
+        self.buttons = []
+        self.marks = []
+        self.processes = {}
+        self.status = tk.StringVar(value="Choose a tool to begin.")
+        self._apply_theme()
+
+        workspace = ttk.Frame(self, style="App.TFrame", padding=(24, 18))
+        workspace.pack(fill="both", expand=True)
+        workspace.columnconfigure(0, weight=1)
+        header = ttk.Frame(workspace, style="App.TFrame")
+        header.grid(row=0, column=0, sticky="ew", pady=(0, 14))
+        ttk.Label(header, text="Chwezi PDF Suite", style="Title.TLabel").pack(side="left")
+        self.theme = ttk.Button(header, command=self._toggle_theme)
+        self.theme.pack(side="right")
+        self._update_theme_label()
+
+        for index, tool in enumerate(TOOLS):
+            card = ttk.Frame(workspace, style="Card.TFrame", padding=(16, 10))
+            card.grid(row=index + 1, column=0, sticky="nsew", pady=3)
+            workspace.rowconfigure(index + 1, weight=1)
+            card.columnconfigure(1, weight=1)
+            card.rowconfigure(0, weight=1)
+            mark = ttk.Label(card, style="Card.TLabel")
+            mark.grid(row=0, column=0, padx=(0, 16))
+            self.marks.append(mark)
+
+            copy = ttk.Frame(card, style="Card.TFrame")
+            copy.grid(row=0, column=1, sticky="ew")
+            ttk.Label(copy, text=tool["title"], style="Tool.TLabel").pack(anchor="w")
+            hint = ttk.Label(copy, text=tool["description"], style="Muted.TLabel", wraplength=340)
+            hint.pack(anchor="w", pady=(3, 0))
+            copy.bind(
+                "<Configure>",
+                lambda event, label=hint: label.configure(wraplength=max(80, event.width - 4)),
+            )
+            button = ttk.Button(
+                card, text=tool["action"], width=15, command=lambda i=index: self._launch(i)
+            )
+            button.grid(row=0, column=2, padx=(12, 0))
+            self.buttons.append(button)
+        self._set_icons()
+        ttk.Label(workspace, textvariable=self.status, style="Subtitle.TLabel").grid(
+            row=len(TOOLS) + 1, column=0, sticky="w", pady=(12, 0)
+        )
+
         self.update_idletasks()
-        self._center()
-        self.after_idle(self._show)
-
-    def _build(self) -> None:
-        self.configure(fg_color=colour("surface_base"))
-        shell = ctk.CTkFrame(self, fg_color="transparent")
-        shell.pack(fill="both", expand=True, padx=34, pady=30)
-
-        header = ctk.CTkFrame(shell, fg_color="transparent")
-        header.pack(fill="x")
-        ctk.CTkLabel(
-            header,
-            text="PRIVATE · LOCAL · MODULAR",
-            text_color=colour("accent"),
-            font=ctk.CTkFont(family=BODY_FONT, size=10, weight="bold"),
-        ).pack(anchor="w")
-
-        title_row = ctk.CTkFrame(header, fg_color="transparent")
-        title_row.pack(fill="x", pady=(7, 0))
-        ctk.CTkLabel(
-            title_row,
-            text="",
-            image=self.icons.ctk("apps", "app-chwezi-document-suite", 38),
-        ).pack(side="left", padx=(0, 12))
-        ctk.CTkLabel(
-            title_row,
-            text="Chwezi PDF Suite",
-            text_color=colour("text_primary"),
-            font=ctk.CTkFont(family=DISPLAY_FONT, size=30, weight="bold"),
-        ).pack(side="left")
-        self.theme_btn = ctk.CTkButton(
-            title_row,
-            text="",
-            width=110,
-            height=36,
-            corner_radius=10,
-            fg_color=colour("surface_raised"),
-            hover_color=colour("surface_hover"),
-            border_width=1,
-            border_color=colour("border"),
-            text_color=colour("text_primary"),
-            font=ctk.CTkFont(family=BODY_FONT, size=11, weight="bold"),
-            command=self._toggle_theme,
-        )
-        self.theme_btn.pack(side="right")
-        self._sync_theme_button()
-
-        ctk.CTkLabel(
-            header,
-            text="One calm workspace for organizing, signing, and extracting documents.",
-            text_color=colour("text_muted"),
-            font=ctk.CTkFont(family=BODY_FONT, size=13),
-        ).pack(anchor="w", pady=(7, 0))
-
-        rule = ctk.CTkFrame(shell, height=1, fg_color=colour("border"))
-        rule.pack(fill="x", pady=(24, 22))
-
-        cards = ctk.CTkFrame(shell, fg_color="transparent")
-        cards.pack(fill="x")
-        for column, tool in enumerate(TOOLS):
-            cards.grid_columnconfigure(column, weight=1, uniform="tools")
-            ToolCard(cards, tool, icons=self.icons, width=245, height=300).grid(
-                row=0,
-                column=column,
-                padx=(0 if column == 0 else 8, 0 if column == 2 else 8),
-                sticky="nsew",
-            )
-
-        footer = ctk.CTkFrame(shell, fg_color="transparent")
-        footer.pack(fill="x", pady=(20, 0))
-        ctk.CTkLabel(
-            footer,
-            text="Files stay on this computer unless you explicitly use an AI provider.",
-            text_color=colour("text_muted"),
-            font=ctk.CTkFont(family=BODY_FONT, size=10),
-        ).pack(side="left")
-        ctk.CTkLabel(
-            footer,
-            text="SUITE 0.2",
-            text_color=colour("text_muted"),
-            font=ctk.CTkFont(family=BODY_FONT, size=9, weight="bold"),
-        ).pack(side="right")
-
-    def _center(self) -> None:
-        width = max(self.winfo_reqwidth(), self.winfo_width())
-        height = max(self.winfo_reqheight(), self.winfo_height())
-        self.geometry(
-            centered_geometry(
-                width,
-                height,
-                self.winfo_screenwidth(),
-                self.winfo_screenheight(),
-            )
-        )
-
-    def _show(self) -> None:
+        sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+        width = min(816, sw - 24)
+        height = min(max(420, self.winfo_reqheight()), sh - 72)
+        self.minsize(min(520, width), min(390, height))
+        self.geometry(centered_geometry(width, height, sw, sh))
         self.deiconify()
-        self.lift()
-        self.attributes("-topmost", True)
-        self.focus_force()
-        self.after(250, lambda: self.attributes("-topmost", False))
+        self.buttons[0].focus_set()
 
-    def _sync_theme_button(self) -> None:
-        mode = ctk.get_appearance_mode().casefold()
-        icon_name = "sun" if mode == "dark" else "moon"
-        self.theme_btn.configure(
-            text="Light mode" if mode == "dark" else "Dark mode",
-            image=self.icons.ctk("navigation", icon_name, 15),
-            compound="left",
+    def _apply_theme(self):
+        palette = apply_ttk_theme(self, self.mode)
+        ttk.Style(self).configure(
+            "Tool.TLabel",
+            background=palette.surface_raised,
+            foreground=palette.text_primary,
+            font=(BODY_FONT, 13, "bold"),
         )
 
-    def _toggle_theme(self) -> None:
-        next_mode = "light" if ctk.get_appearance_mode() == "Dark" else "dark"
-        ctk.set_appearance_mode(next_mode)
-        save_theme(next_mode)
-        self._sync_theme_button()
+    def _set_icons(self):
+        for mark, tool in zip(self.marks, TOOLS, strict=True):
+            mark.configure(image=self.icons.tk("apps", tool["icon"], 42, self.mode) or "")
+
+    def _update_theme_label(self):
+        self.theme.configure(text="Light mode" if self.mode == "dark" else "Dark mode")
+
+    def _toggle_theme(self):
+        self.mode = "light" if self.mode == "dark" else "dark"
+        self._apply_theme()
+        self._set_icons()
+        self._update_theme_label()
+        save_theme(self.mode)
+
+    def _launch(self, index):
+        if index in self.processes:
+            return
+        tool = TOOLS[index]
+        try:
+            process = subprocess.Popen(  # noqa: S603 - the command is a declared suite tool.
+                command_for(tool),
+                cwd=installed_directory(),
+                creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+            )
+        except OSError as exc:
+            messagebox.showerror("Could not open tool", str(exc), parent=self)
+            return
+        self.processes[index] = process
+        self.buttons[index].configure(text="Open", state="disabled")
+        self.status.set(f"{tool['title']} opened in a separate window.")
+        self.after(500, self._poll, index)
+
+    def _poll(self, index):
+        code = self.processes[index].poll()
+        if code is None:
+            self.after(500, self._poll, index)
+            return
+        del self.processes[index]
+        tool = TOOLS[index]
+        self.buttons[index].configure(text=tool["action"], state="normal")
+        self.status.set(
+            f"{tool['title']} closed."
+            if code == 0
+            else f"{tool['title']} exited with code {code}. Open it again to retry."
+        )
 
 
 if __name__ == "__main__":

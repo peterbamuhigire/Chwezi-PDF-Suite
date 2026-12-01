@@ -90,6 +90,8 @@ def test_one_failed_move_does_not_abort_batch(watcher, tmp_path, monkeypatch):
         path.write_bytes(b"%PDF-1.4")
         pdfs.append(path)
         watcher.pending_pdfs.add(path)
+    delays = []
+    monkeypatch.setattr(watch_organizer.time, "sleep", delays.append)
     moved = []
     logged = []
 
@@ -113,6 +115,15 @@ def test_one_failed_move_does_not_abort_batch(watcher, tmp_path, monkeypatch):
         def batch_categorize_all(self, pdf_list, _categories):
             return [{"number": i, "category": "X"} for i in range(1, len(pdf_list) + 1)]
 
+        def make_sort_result(self, info, category):
+            return {
+                **info,
+                "source": info["path"],
+                "category": category["category"],
+                "confidence": category.get("confidence", "low"),
+                "rename_to": None,
+            }
+
         def move_pdf(self, result):
             if result["filename"] == "b.pdf":
                 raise ValueError("unsafe destination")
@@ -129,6 +140,7 @@ def test_one_failed_move_does_not_abort_batch(watcher, tmp_path, monkeypatch):
 
     watcher._process_pending_pdfs()
 
+    assert delays.count(0.5) == 1
     assert len(moved) == 2
     assert watcher.stats["successful"] == 2
     assert watcher.stats["failed"] == 1

@@ -297,6 +297,18 @@ def apply_ttk_theme(root, mode: str) -> Palette:
         background=palette.surface_raised,
         troughcolor=palette.surface_sunken,
     )
+    style.configure("Treeview", background=palette.surface_raised,
+                    fieldbackground=palette.surface_raised, foreground=palette.text_primary,
+                    rowheight=32, borderwidth=0)
+    style.configure("Treeview.Heading", background=palette.surface_sunken,
+                    foreground=palette.text_primary, font=(BODY_FONT, 10, "bold"),
+                    padding=(8, 6))
+    style.map("Treeview", background=[("selected", palette.accent_soft)],
+              foreground=[("selected", palette.text_primary)])
+    style.configure("TNotebook", background=palette.surface_base, borderwidth=0)
+    style.configure("TNotebook.Tab", padding=(14, 7), font=(BODY_FONT, 10, "bold"))
+    style.map("TNotebook.Tab", background=[("selected", palette.surface_raised)],
+              foreground=[("selected", palette.accent)])
     root.option_add("*TCombobox*Listbox.background", palette.surface_raised)
     root.option_add("*TCombobox*Listbox.foreground", palette.text_primary)
     root.option_add("*TCombobox*Listbox.selectBackground", palette.accent)

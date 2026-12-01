@@ -1,207 +1,27 @@
-# Watch Mode - Automatic PDF Organization
+# Watch a folder for incoming PDFs
 
-This guide documents a PDF-specific automation tool inside the Chwezi PDF Suite.
+Watch mode files new arrivals automatically. To review individual names before moving files, use the desktop organizer. To file a folder that already contains PDFs, run the batch command. [Sorting and filename examples](SMART_RENAMING_GUIDE.md)
 
-## What is Watch Mode?
+## Start and stop the watcher
 
-Watch Mode continuously monitors your Downloads folder and automatically organizes new PDFs as they arrive. Perfect for "set it and forget it" automation!
+Run the interactive setup with `python watch_setup.py`, or specify both folders on the command line. This example needs no API key.
 
-## Features
-
-- **Automatic Detection**: Detects new PDFs instantly
-- **Smart Batching**: Groups PDFs arriving within 10 seconds into ONE API call
-- **Cost-Effective**: Uses the same batch processing as regular mode
-- **Background Running**: Runs continuously until you stop it
-- **Real-time Stats**: Shows processing statistics
-- **Handles Multiple Files**: Processes multiple PDFs arriving at once
-
-## Cost Comparison
-
-### Watch Mode is JUST AS COST-EFFECTIVE as Batch Mode!
-
-**How it works:**
-- PDFs arriving within the batch delay (default 10 seconds) are processed together
-- Multiple PDFs = ONE API call
-- Cost depends on your provider's per-token pricing; batching keeps the number of calls low
-
-**Examples:**
-
-| Scenario | API calls |
-|----------|-----------|
-| 1 PDF arrives | 1 |
-| 5 PDFs arrive within 10s | 1 |
-| 50 PDFs arrive within 10s | 1 |
-| 100 PDFs over 1 hour (in small groups) | One per group (for example 2-4) |
-
-**The batch delay is key:**
-- Longer delay (20-30s) = Better batching = Lower cost
-- Shorter delay (5-10s) = Faster processing = Slightly higher cost
-
-## Quick Start
-
-### Option 1: Interactive Setup (Easiest)
-
-```bash
-python watch_setup.py
+```shell
+python watch_organizer.py --downloads incoming --ebooks library --provider local --delay 10
 ```
 
-Follow the prompts to configure and start watch mode.
+Leave the process running while documents arrive. Press Ctrl+C to stop it and print totals. The destination library's `organization_log.json` records successful moves and final filenames. The terminal lists individual failures.
 
-### Option 2: Direct Launch
+## How arrivals are processed
 
-```bash
-python watch_organizer.py --ebooks F:/ebooks --provider gemini --api-key YOUR_KEY
-```
+The watcher queues new PDFs and browser downloads that finish by renaming a temporary file to `.pdf`. It ignores events inside the destination library. Each arrival resets the batch timer, which defaults to 10 seconds. After the timer fires, the watcher waits two seconds and samples size and modification time twice across the whole group, half a second apart. A file that changes is queued again. Simultaneous downloads share that half-second wait. A writer that pauses between samples can still appear stable.
 
-### Option 3: Windows Batch File
+Ready files go through the same naming rules as the desktop organizer. A failure moving one document leaves other ready documents eligible to move. Inspect the log and source folder before retrying a failed batch. A fresh batch run can pick up leftover files.
 
-```bash
-START_WATCH_MODE.bat
-```
+## Local and hosted classification
 
-## Configuration Options
+`--provider local` applies local category rules and uses no provider requests. For hosted classification select `gemini`, `anthropic` or `deepseek` and supply a key. Filenames, PDF title/author metadata and category options go to the chosen provider. The separate `--content-analysis` option allows opening text from PDFs with unclear names to inform classification. With local rules, that text stays on this computer. Opening-text analysis starts disabled.
 
-```bash
-python watch_organizer.py \
-  --downloads ~/Downloads \          # Folder to watch (default: user's Downloads)
-  --ebooks F:/ebooks \                # Where to organize PDFs
-  --provider gemini \                 # AI provider (gemini/anthropic/deepseek)
-  --api-key YOUR_KEY \                # Your API key
-  --content-analysis \                # Optional: send text previews of unclear files (off by default)
-  --delay 10                          # Batch delay in seconds (default: 10)
-```
+A longer `--delay` can group more arrivals but increases the time before filing. Provider-call counts depend on the classifier, batch size, retries and splitting. Watch duration or the number of PDFs alone cannot establish cost. For unattended operation use an account that can read the source and write to the library, and avoid placing provider keys in shared task definitions.
 
-### Recommended Delay Settings
-
-- **Fast organization**: `--delay 5` (5 seconds)
-- **Balanced**: `--delay 10` (10 seconds) - DEFAULT
-- **Maximum batching**: `--delay 30` (30 seconds)
-
-## How It Works
-
-1. **Watch Mode Starts**: Monitors your Downloads folder
-2. **PDF Detected**: New PDF file is detected
-3. **Batch Timer Starts**: Waits for the batch delay (default 10s)
-4. **More PDFs?**: If more PDFs arrive, timer resets
-5. **Process Batch**: After delay expires, ALL pending PDFs processed in ONE API call
-6. **Organize**: PDFs are categorized and moved to ebooks folder
-7. **Repeat**: Continues watching for more PDFs
-
-Watch mode also detects browser downloads that finish by renaming (`.crdownload` or `.part` becoming `.pdf`), and ignores files inside the library folder. By default only filenames and PDF metadata (title and author) are sent to the AI provider; `--content-analysis` adds text previews of unclear files. AI-suggested folders and filenames are sanitised and confined to the library, and one failing file does not stop a batch.
-
-## Examples
-
-### Download 1 PDF every few minutes
-```
-PDF arrives → Wait 10s → Process (1 API call) → Continue watching
-Cost: one API call per PDF
-```
-
-### Download 10 PDFs at once
-```
-10 PDFs arrive → Wait 10s → Process all 10 (1 API call) → Continue watching
-Cost: one API call for all 10 PDFs
-```
-
-### Download PDFs throughout the day
-```
-Morning: 5 PDFs → 1 API call
-Afternoon: 8 PDFs → 1 API call
-Evening: 12 PDFs → 1 API call
-Total: 25 PDFs organized in 3 API calls
-```
-
-## Stopping Watch Mode
-
-Press **Ctrl+C** in the terminal to stop watch mode gracefully.
-
-You'll see final statistics before it exits.
-
-## Statistics Tracking
-
-Watch mode tracks:
-- Total PDFs processed
-- Successful organizations
-- Failed attempts
-- Total runtime
-
-## Running as a Background Service
-
-### Windows
-
-Create a scheduled task that runs on startup:
-
-```powershell
-# Create task
-schtasks /create /tn "PDF Watch" /tr "python C:\path\to\watch_organizer.py --ebooks F:/ebooks --provider gemini --api-key YOUR_KEY" /sc onlogon
-```
-
-### Linux/Mac
-
-Use systemd or launchd to run as a service.
-
-## Troubleshooting
-
-### Watch mode not detecting PDFs
-- Check that the Downloads folder path is correct
-- Ensure PDFs are actually being created (not moved from elsewhere)
-- Try increasing the delay to give files time to finish writing
-
-### High API costs
-- Increase the batch delay (`--delay 30`)
-- This groups more PDFs into fewer API calls
-
-### PDFs being skipped
-- Files might still be downloading/writing
-- The system waits for file size to stabilize before processing
-- Increase delay if needed
-
-## Best Practices
-
-1. **Set appropriate delay**: Balance speed vs. cost
-2. **Run during active hours**: Only run when you're actively downloading PDFs
-3. **Monitor statistics**: Check the stats periodically
-4. **Test first**: Try with a few PDFs before leaving it running
-
-## Comparison with Regular Batch Mode
-
-| Feature | Watch Mode | Batch Mode |
-|---------|-----------|------------|
-| When to use | Continuous monitoring | One-time organization |
-| Interaction | Set and forget | Manual trigger |
-| Cost | Same batching efficiency | Same batching efficiency |
-| Best for | Regular PDF downloads | Organizing existing PDFs |
-
-## Advanced Usage
-
-### Multiple Watch Folders
-
-Run multiple instances with different folders:
-
-```bash
-# Terminal 1 - Watch Downloads
-python watch_organizer.py --downloads ~/Downloads --ebooks ~/ebooks --provider gemini --api-key KEY1
-
-# Terminal 2 - Watch Documents
-python watch_organizer.py --downloads ~/Documents --ebooks ~/ebooks --provider gemini --api-key KEY1
-```
-
-### Different Providers for Different Times
-
-```bash
-# Daytime - Use fast provider
-python watch_organizer.py --provider gemini --api-key KEY1
-
-# Nighttime - Use cheaper provider
-python watch_organizer.py --provider deepseek --api-key KEY2
-```
-
-## Support
-
-If you encounter issues:
-1. Check that all dependencies are installed: `python -m pip install -r requirements.txt` (or `python -m pip install -e ".[dev,extract]"`)
-2. Verify your API key is correct
-3. Ensure folders exist and have proper permissions
-4. Check the console output for error messages
-
-Enjoy automatic PDF organization! 🎉
+For research, record arrival-to-file elapsed time, batch size, changes during the stability window, final paths, retries, and the hash of each moved file. The [workflow audit](../audits/2026-12-01-document-workflows.md) describes automated checks. The [research protocol](../research/WORKFLOW_EVALUATION.md) covers operator trials.

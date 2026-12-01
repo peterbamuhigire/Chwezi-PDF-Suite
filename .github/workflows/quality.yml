@@ -26,8 +26,12 @@ jobs:
       - run: python -m pip install -e ".[dev,suite]"
       - run: python -m ruff check src tests
       - run: python -m ruff format --check src tests
-      - name: Legacy modules lint (full config)
-        run: python -m ruff check . --extend-exclude skills
+      # auto-agents is a managed Jidoka release. Verify its upstream file hashes on every OS.
+      - name: Verify managed runner integrity
+        working-directory: auto-agents
+        run: python -c "from pathlib import Path; from upgrade import validate_tree; validate_tree(Path.cwd())"
+      - name: Lint suite and legacy applications
+        run: python -m ruff check . --extend-exclude skills --extend-exclude auto-agents
       - run: python -m mypy src/chwezi_docs
       - run: python -m pytest --cov=chwezi_docs --cov-report=term-missing
       - run: python -m pip_audit --local --skip-editable

@@ -135,38 +135,40 @@ class PDFWatcher(FileSystemEventHandler):
         # Wait a bit more to ensure files are fully written
         time.sleep(2)
 
-        # Filter out files that don't exist or are still being written
-        valid_pdfs = []
-        for pdf_path in pdfs_to_process:
-            if not pdf_path.exists():
-                print(f"⚠️  Skipping {pdf_path.name} - file no longer exists")
-                continue
-
-            # Check if file is still being written (size changes)
+        # Sample the entire arrival group over the same stability interval.
+        snapshots = {}
+        for path in sorted(pdfs_to_process):
             try:
-                size1 = pdf_path.stat().st_size
-                time.sleep(0.5)
-                size2 = pdf_path.stat().st_size
+                stat = path.stat()
+                snapshots[path] = (stat.st_size, stat.st_mtime_ns)
+            except OSError as exc:
+                print(f"Skipping {path.name}: {exc}")
 
-                if size1 != size2:
-                    print(f"⚠️  Skipping {pdf_path.name} - still being written")
-                    # Add back to pending
-                    with self.lock:
-                        self.pending_pdfs.add(pdf_path)
-                        self._schedule_processing()
-                    continue
-
-                valid_pdfs.append(pdf_path)
-            except Exception as e:
-                print(f"⚠️  Error checking {pdf_path.name}: {e}")
+        if snapshots:
+            time.sleep(0.5)
+        valid_pdfs = []
+        growing = []
+        for path, initial in snapshots.items():
+            try:
+                stat = path.stat()
+            except OSError as exc:
+                print(f"Skipping {path.name}: {exc}")
                 continue
+            if initial == (stat.st_size, stat.st_mtime_ns):
+                valid_pdfs.append(path)
+            else:
+                growing.append(path)
+                print(f"Waiting for {path.name} to finish writing")
+
+        if growing:
+            with self.lock:
+                self.pending_pdfs.update(growing)
+                self._schedule_processing()
 
         if not valid_pdfs:
             print("ℹ️  No valid PDFs to process\n")  # noqa: RUF001 - intentional info glyph in console output
             return
 
-        # Create a temporary downloads folder with just these PDFs
-        # Or process them directly
         try:
             from organize_batch import BatchPDFOrganizer
 
@@ -207,13 +209,7 @@ class PDFWatcher(FileSystemEventHandler):
                         'rename': None
                     })
 
-                    result = {
-                        'source': pdf_info['path'],
-                        'filename': pdf_info['filename'],
-                        'category': cat_result.get('category', 'Uncategorized'),
-                        'confidence': cat_result.get('confidence', 'low'),
-                        'rename_to': cat_result.get('rename')
-                    }
+                    result = organizer.make_sort_result(pdf_info, cat_result)
 
                     print(f"\n📄 {pdf_info['filename']}")
                     print(f"   → Category: {result['category']}")
@@ -288,9 +284,9 @@ Examples:
                        help=f'Downloads folder to watch (default: {default_downloads})')
     parser.add_argument('--ebooks', required=True,
                        help='Ebooks folder for organized PDFs (e.g., F:/ebooks)')
-    parser.add_argument('--provider', choices=['gemini', 'anthropic', 'deepseek'],
+    parser.add_argument('--provider', choices=['gemini', 'anthropic', 'deepseek', 'local'],
                        required=True, help='AI provider to use')
-    parser.add_argument('--api-key', required=True,
+    parser.add_argument('--api-key', required=False,
                        help='API key for the selected provider')
     parser.add_argument('--delay', type=int, default=10,
                        help='Batch delay in seconds (default: 10)')
@@ -299,6 +295,9 @@ Examples:
                             '(off by default)')
 
     args = parser.parse_args()
+
+    if args.provider != 'local' and not args.api_key:
+        parser.error('--api-key is required unless --provider local is selected')
 
     # Validate folders
     downloads_folder = Path(args.downloads)

@@ -1,0 +1,157 @@
+{
+  "schema_version": 1,
+  "description": "Development fixtures for readable names and filing. 'provider' supplies fixed classifier replies shared by both conditions, including imperfect proposals. 'filenames' and 'category' list acceptable outputs, independently of those replies. These are authored cases, not a held-out evaluation.",
+  "categories": [
+    "Computer & ICT/Programming/Python",
+    "Business/Finance/Tax Returns",
+    "History/Africa",
+    "Health/Public Health",
+    "Travel/East Africa"
+  ],
+  "cases": [
+    {
+      "name": "Python_Machine-Learning_Guide.pdf",
+      "title": "Python Machine Learning Guide",
+      "category": [
+        "Computer & ICT/Programming/Python"
+      ],
+      "filenames": [
+        "Python Machine-Learning Guide.pdf",
+        "Python Machine Learning Guide.pdf"
+      ],
+      "provider": {
+        "category": "Computer & ICT/Programming/Python",
+        "rename": null
+      }
+    },
+    {
+      "name": "2024_KRA_VAT_Returns.pdf",
+      "title": "KRA VAT Return 2024",
+      "category": [
+        "Business/Finance/Tax Returns"
+      ],
+      "filenames": [
+        "2024 KRA VAT Returns.pdf",
+        "KRA VAT Return 2024.pdf"
+      ],
+      "provider": {
+        "category": "Business/Finance/Tax Returns",
+        "rename": null
+      }
+    },
+    {
+      "name": "0019283746.pdf",
+      "title": "Oral History of East Africa",
+      "category": [
+        "History/Africa"
+      ],
+      "filenames": [
+        "Oral History of East Africa.pdf",
+        "East Africa Oral History.pdf"
+      ],
+      "provider": {
+        "category": "History/Africa",
+        "rename": "East Africa Oral History"
+      }
+    },
+    {
+      "name": "%E2%80%94%20%F0%9F%93%9A.pdf",
+      "title": "Public Health Field Notes",
+      "category": [
+        "Health/Public Health"
+      ],
+      "filenames": [
+        "Public Health Field Notes.pdf"
+      ],
+      "provider": {
+        "category": "Health/Public Health",
+        "rename": "Public Health Field Notes 2025"
+      }
+    },
+    {
+      "name": "Café_Menus_2025.pdf",
+      "title": "Café Menus 2025",
+      "category": [
+        "Travel/East Africa"
+      ],
+      "filenames": [
+        "Café Menus 2025.pdf"
+      ],
+      "provider": {
+        "category": "Travel/East Africa",
+        "rename": null
+      }
+    },
+    {
+      "name": "scan_0007.pdf",
+      "title": "Community Health Field Notes",
+      "category": [
+        "Health/Public Health"
+      ],
+      "filenames": [
+        "Community Health Field Notes.pdf"
+      ],
+      "provider": {
+        "category": "Health/Public Health",
+        "rename": "Public Health Field Notes"
+      }
+    },
+    {
+      "name": "Report--Q3__2025.pdf",
+      "title": "Quarterly Tax Report Q3 2025",
+      "category": [
+        "Business/Finance/Tax Returns"
+      ],
+      "filenames": [
+        "Report Q3 2025.pdf",
+        "Quarterly Tax Report Q3 2025.pdf"
+      ],
+      "provider": {
+        "category": "Business/Finance/Tax Returns",
+        "rename": "Report Q3 2025"
+      }
+    },
+    {
+      "name": "Африка_История.pdf",
+      "title": "История Африки",
+      "category": [
+        "History/Africa"
+      ],
+      "filenames": [
+        "Африка История.pdf"
+      ],
+      "provider": {
+        "category": "History/Africa",
+        "rename": null
+      }
+    },
+    {
+      "name": "Python 3.12 Guide.pdf",
+      "title": "Python 3.12 Guide",
+      "category": [
+        "Computer & ICT/Programming/Python"
+      ],
+      "filenames": [
+        "Python 3.12 Guide.pdf"
+      ],
+      "provider": {
+        "category": "Computer & ICT/Programming/Python",
+        "rename": null
+      }
+    },
+    {
+      "name": "a7421b8d89ce45678270.pdf",
+      "title": "",
+      "category": [
+        "Uncategorized"
+      ],
+      "filenames": [
+        "a7421b8d89ce45678270.pdf"
+      ],
+      "provider": {
+        "category": "Uncategorized",
+        "rename": null
+      }
+    }
+  ]
+}

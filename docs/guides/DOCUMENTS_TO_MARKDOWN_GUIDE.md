@@ -2,6 +2,25 @@
 
 `documents_to_markdown.py` is the single legacy GUI and CLI for extracting structured Markdown from supported documents. It accepts PDF, EPUB, DOCX, legacy DOC, and PowerPoint PPTX files in one workflow.
 
+## Current operating contract
+
+The converter extracts text and structure locally. With a folder input it walks
+subdirectories and preserves relative paths in the output tree. Same-stem inputs in a
+single batch receive an extension suffix such as `brief_pptx.md`.
+
+The legacy script and desktop app write each output to a temporary sibling and replace the
+destination on success. A rerun can replace an existing Markdown file with the same name.
+An extraction or write failure preserves the previous output. A partially successful batch
+continues processing and reports created and skipped files. The script exits nonzero on
+failures. The typed `chwezi convert` command exposes a separate collision policy and chooses
+a free name by default.
+
+For PDF input, one pdfplumber document supplies metadata and page text. The converter
+releases each page's cached layout after extraction and groups lines using a running
+vertical mean. The [workflow audit](../audits/2026-12-01-document-workflows.md) reports
+timing, memory and output equality. The [evaluation protocol](../research/WORKFLOW_EVALUATION.md)
+defines mixed-format and operator tasks.
+
 ## Start the GUI
 
 ```powershell
@@ -44,7 +63,7 @@ All routes are intentionally lossy text extraction. The generated Markdown is fo
 
 ## Batch failures
 
-Directory conversion processes smaller files first. A failed file is skipped and reported in the activity log while remaining files continue. The current legacy script can leave an empty output for a failed item because it creates the path before extraction; the packaged `chwezi convert` path stages output before promotion and is safer for single-file automation.
+Directory conversion processes smaller files first. A failed file is skipped and reported in the activity log while remaining files continue. Check the created and skipped counts before treating a folder as complete.
 
 ## Characterisation check
 

@@ -5,6 +5,28 @@ public release line begins.
 
 ## Unreleased
 
+### Document workflows, 1 December 2026
+
+- Added offline category ranking, readable destination names, and review before moving
+  selected PDFs. The desktop and web organizers offer local rules by default. Batch and
+  watch commands accept `--provider local`. Saved provider settings can still be used.
+- Existing files and concurrent arrivals receive distinct names. Desktop apply checks
+  source size and modification time, uses the reviewed plan, and records the final path. The watcher's stability check samples all pending files over
+  one shared half-second interval.
+- The signer merges page ranges, reuses up to 16 overlays, clones the source document in
+  the pypdf path, and publishes completed output atomically. The script accepts single-file
+  and folder CLI input. Files, Placement and Activity tabs share one desktop sign action.
+- PDF-to-Markdown reads metadata and text in one pass, releases per-page caches and
+  stages outputs. The converter reports partial batch failures in the GUI and CLI.
+- Updated the native launcher, tab navigation, desktop appearance and mobile web layout.
+  Web review allows per-row edits and retains pending items. Each signed download has a
+  session-scoped ID even when two source documents share a filename.
+- Refreshed the suite dependency lock, including pypdf 6.21.4 and Pillow 13.0.0. CI checks
+  the managed runner against its release hashes separately from application lint.
+- Added repeatable signing, conversion and sorting benchmarks and a paired operator-study
+  protocol. See the [engineering results](docs/audits/2026-12-01-document-workflows.md)
+  and [research protocol](docs/research/WORKFLOW_EVALUATION.md).
+
 ### Added
 
 - Transformation audit, target architecture, migration plan, roadmap, risk register, security

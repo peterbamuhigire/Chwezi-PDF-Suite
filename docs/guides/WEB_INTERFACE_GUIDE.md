@@ -1,368 +1,40 @@
-## 🌐 Web Interface Guide
+# Organize and sign PDFs in a local browser
 
-# PDF Organiser - Web Interface
+Start the server with `python web_interface.py` or `START_WEB_INTERFACE.bat` on Windows, then open `http://127.0.0.1:5000`. The server accepts loopback hosts and rejects cross-origin browser writes. It is intended for a single computer and has no account authentication.
 
-This guide documents the legacy PDF web interface inside the Chwezi PDF Suite.
+## Review and file documents
 
-A modern, beautiful web interface for organizing PDFs with drag & drop functionality, real-time categorization, and library browsing.
+1. Open **Settings**, enter a **Destination library** and save. A new session uses **Local rules** and needs no key.
+2. Under **Organize**, choose files or drop PDFs, then select **Analyze and categorize**. The browser sends copies to this computer's local server. The request limit is 100 MiB across the upload.
+3. In **Review files**, check the destination name and category for each document. Both fields are editable. Select individual documents or use **Select all**.
+4. Choose **Move selected files** and confirm. Only successful rows leave the review screen. Correct or retry pending rows. **Library** shows the folder tree. **Statistics** reads the organization log.
 
-## 🚀 Quick Start
+The move uses the edited plan without another classification request. An occupied destination receives a numeric suffix. Moving a browser upload files the server's copy and leaves the original selected in the browser's file picker in place. The desktop organizer instead moves the actual source. [Naming rules and examples](SMART_RENAMING_GUIDE.md)
 
-### Launch the Web Interface
+## Select a provider
 
-**Option 1: Batch File (Windows)**
-```bash
-START_WEB_INTERFACE.bat
-```
+Choosing Gemini, Anthropic or DeepSeek enables external classification and requires a provider key. Those modes send filenames, title and author metadata and available category paths. The separate opening-text option adds an excerpt for unclear filenames. With **Local rules**, text extraction and category ranking run entirely on this computer.
 
-**Option 2: Python Command**
-```bash
-python web_interface.py
-```
+The server keeps the key in memory. For the same provider a blank key field retains the existing key. Switching providers clears it. A settings change clears the current review so the next preview uses the selected settings.
 
-**Option 3: Direct Python**
-```python
-from web_interface import app
-app.run(host="127.0.0.1", port=5000)  # local only; do not bind to 0.0.0.0
-```
+## Sign and download
 
-Then open your browser and go to:
-```
-http://localhost:5000
-```
+Open **Sign PDFs**, supply a PNG signature, choose a corner, size, offsets, rotation, opacity, included pages and optional skipped pages. The preview draws the uploaded image on a reference page. Upload the PDFs and run **Sign PDFs**. Download each successful result before the session expires. The stamp is a visual image. Certificate-based digital signing is outside this workflow. [Placement, page ranges and CLI options](SIGNATURE_GUIDE.md)
 
-## 📋 Features
+Uploads and downloads use opaque session-specific IDs. Two inputs named `agreement.pdf` can produce separate downloads. Invalid or expired IDs require a new upload. On later requests the server evicts state idle for over 12 hours and attempts to delete its temporary files. Restarting the server also invalidates old sessions. Files already moved into the library stay there.
 
-### 1. **Drag & Drop Upload**
-- Drag PDF files directly into the browser
-- Or click to browse and select files
-- Upload multiple PDFs at once
-- Real-time upload progress
+## Local HTTP API
 
-### 2. **AI-Powered Categorization**
-- Automatic category suggestions
-- Smart filename analysis
-- Content-based classification
-- Confidence scoring (High/Medium/Low)
+| Endpoint | Purpose |
+| --- | --- |
+| `GET` or `POST /api/settings` | Read or set `ebooks_folder`, `provider`, `content_analysis` and a write-only `api_key`. Readback exposes `has_api_key`. |
+| `POST /api/upload` | Multipart `files` returns upload IDs, names and sizes. |
+| `POST /api/analyze` | Submit a `files` array with upload IDs. Receive proposed categories and filenames. |
+| `POST /api/organize` | Submit selected IDs with `category` and `rename`. Inspect `moved_ids` and `failed` for item-level outcomes. |
+| `GET /api/browse`, `/api/stats`, `/api/categories` | Read the library tree, organization statistics and category choices. |
+| `POST /api/signature/upload-image` | Upload one multipart `signature` PNG. |
+| `POST /api/signature/upload-pdfs` | Upload multipart `files` to obtain signing input IDs. |
+| `POST /api/signature/process` | Send `files` and `config` with page and placement options. Successful results contain a `download_id`. |
+| `GET /api/signature/download/<download_id>` | Download the signed PDF in the session that created it. |
 
-### 3. **Interactive Review**
-- See all suggestions before organizing
-- Edit categories manually
-- Edit suggested filenames
-- Approve or reject individual files
-- Batch approve/reject all
-
-### 4. **Library Browser**
-- Browse organized PDFs
-- Hierarchical folder view
-- File size information
-- Category statistics
-
-### 5. **Statistics Dashboard**
-- Total PDFs organized
-- Category breakdown
-- Last run date
-- Visual charts
-
-### 6. **Provider Selection**
-- Choose between Gemini, Anthropic, or DeepSeek
-- Configure API keys
-- Default models: `gemini-3.8-flash`, `claude-haiku-5-5`, `deepseek-flash` (override with `model_name` on `BatchPDFOrganizer`)
-- Optional checkbox: **Send text previews of unclear files to the AI provider** (off by default)
-- Set ebooks folder path
-
-## 🎯 How to Use
-
-### Step 1: Configure Settings
-
-First time using the web interface:
-
-1. Click **⚙️ Settings** button
-2. Enter your **Ebooks Folder** path (e.g., `F:\ebooks`)
-3. Select your **AI Provider** (Gemini, Anthropic, or DeepSeek)
-4. Enter your **API Key**
-5. Click **Save Settings**
-
-### Step 2: Upload PDFs
-
-1. **Drag & drop** PDFs into the upload area
-   - OR click **Choose Files** to browse
-2. See uploaded files listed with sizes
-3. Click **🤖 Analyze & Categorize**
-
-### Step 3: Review Suggestions
-
-The AI will analyze each PDF and suggest:
-- **Category**: Where to organize it
-- **Rename**: Better filename (if current is gibberish)
-- **Confidence**: How confident the AI is
-
-For each PDF, you can:
-- ✅ **Approve**: Include in organization
-- ❌ **Reject**: Skip this file
-- ✏️ **Edit**: Change category or filename
-- Use **Approve All** or **Reject All** for batch actions
-
-### Step 4: Organize
-
-1. Review all suggestions
-2. Click **📦 Organize Approved Files**
-3. Confirm the action
-4. Watch as PDFs are moved and renamed!
-
-### Step 5: Browse Library
-
-Click **📁 Browse Library** to:
-- See your organized PDFs
-- Navigate folder structure
-- View statistics
-
-## 📸 Interface Overview
-
-### Main Upload Screen
-```
-┌─────────────────────────────────────────┐
-│   📚 PDF organiser                      │
-│   AI-Powered Library Management         │
-│   [Settings] [Browse] [Statistics]      │
-├─────────────────────────────────────────┤
-│                                         │
-│   ┌───────────────────────────────┐    │
-│   │       📄                       │    │
-│   │   Drag & Drop PDFs Here       │    │
-│   │   or click to browse          │    │
-│   │   [Choose Files]              │    │
-│   └───────────────────────────────┘    │
-│                                         │
-└─────────────────────────────────────────┘
-```
-
-### Review Screen
-```
-┌─────────────────────────────────────────┐
-│   📋 Categorization Results             │
-│   [✓ Approve All] [✗ Reject All]       │
-│   [📦 Organize Approved Files]          │
-├─────────────────────────────────────────┤
-│   ┌─────────────────────────────┐      │
-│   │ Document.pdf  🔍 Gibberish   │      │
-│   │ Category: Science/Biology    │      │
-│   │ Rename: Study of Rabbits     │      │
-│   │ Confidence: HIGH              │      │
-│   │              [✓ Approve] [✗] │      │
-│   └─────────────────────────────┘      │
-│                                         │
-│   ✅ APPROVED                           │
-│   ┌─────────────────────────────┐      │
-│   │ Python Guide.pdf             │      │
-│   │ Category: Programming/Python │      │
-│   │ Confidence: HIGH              │      │
-│   └─────────────────────────────┘      │
-└─────────────────────────────────────────┘
-```
-
-## 🎨 Visual Features
-
-### Color Coding
-
-- **Green border**: Approved files
-- **Red opacity**: Rejected files
-- **Blue badge**: Gibberish filename detected
-- **Green badge**: High confidence
-- **Yellow badge**: Medium confidence
-- **Red badge**: Low confidence
-
-### Real-time Updates
-
-- Upload progress spinner
-- Analysis loading indicator
-- Organization progress overlay
-- Toast notifications for all actions
-
-## ⚙️ Configuration
-
-### Settings Page
-
-```javascript
-{
-  "ebooks_folder": "F:/ebooks",      // Where PDFs are organized
-  "provider": "gemini",              // AI provider
-  "use_content_analysis": false,      // text previews off by default
-  "batch_delay": 10                  // Not used in web interface
-}
-```
-
-### API Provider Links
-
-- **Gemini**: https://aistudio.google.com/app/apikey
-- **Anthropic**: https://console.anthropic.com/
-- **DeepSeek**: https://platform.deepseek.com/
-
-## 🔧 Advanced Usage
-
-### Port and network access
-
-The web interface is local-only. It always listens on `127.0.0.1:5000` and has no authentication, so do not bind it to `0.0.0.0`, forward the port, or run it behind a public WSGI server. Cross-origin requests from other web pages are rejected.
-
-## 📊 API Endpoints
-
-The web interface provides a RESTful API:
-
-### GET `/`
-Main page (HTML)
-
-### GET/POST `/api/settings`
-Get or update settings
-- POST body: `{ ebooks_folder, provider, api_key, content_analysis }`; a blank `api_key` keeps the saved key
-- GET returns `has_api_key` (true/false), never the key itself
-
-### POST `/api/upload`
-Upload PDF files
-- Body: `FormData` with files
-- Returns: `{ id, filename, size }` per file. Later calls refer to files only by `id`; any `path` sent by a client is ignored
-
-### POST `/api/analyze`
-Analyze PDFs and get categorization
-- Body: `{ files: [...] }`
-- Returns: Categorization results
-
-### POST `/api/organize`
-Move approved files to ebooks folder
-- Body: `{ files: [...] }`
-- Returns: Success/failure status
-
-### GET `/api/browse`
-Browse organized library
-- Returns: File tree and statistics
-
-### GET `/api/stats`
-Get organization statistics
-- Returns: Total organized, categories, last run
-
-### GET `/api/categories`
-Get available categories
-- Returns: List of existing categories
-
-### POST `/api/signature/upload-image`
-Upload the PNG signature image (`FormData` field `signature`)
-
-### POST `/api/signature/upload-pdfs`
-Upload PDFs to sign; returns `{ id, filename, size }` per file
-
-### POST `/api/signature/process`
-Sign uploaded PDFs
-- Body: `{ files: [{ id }], config: { position, scale, xOffset, yOffset, opacity, rotation, pages, skipPages } }`
-
-### GET `/api/signature/download/<filename>`
-Download a signed PDF
-
-All POST endpoints reject requests whose `Origin` is not this local server.
-
-## 🐛 Troubleshooting
-
-### Port Already in Use
-
-```
-Error: Address already in use
-```
-
-**Solution**: Change the port:
-```python
-app.run(port=5001)  # Use different port
-```
-
-### Can't Access from Browser
-
-1. Check firewall settings
-2. Try `http://127.0.0.1:5000` instead of `localhost`
-3. Make sure server is running
-
-### Upload Fails
-
-1. Check file size (max 100MB per file)
-2. Ensure files are PDFs
-3. Check browser console for errors
-
-### Analysis Fails
-
-1. Verify API key is correct
-2. Check ebooks folder exists
-3. Ensure API provider is selected
-
-### Files Not Organizing
-
-1. Make sure files are approved (green border)
-2. Check ebooks folder permissions
-3. Verify category paths are valid
-
-## 💡 Tips & Best Practices
-
-### Performance
-
-- Upload in batches of 20-50 files for best results
-- Large PDFs (>10MB) may take longer to process
-- Analysis is batched - multiple PDFs = one API call
-
-### Workflow
-
-1. **Daily Use**: Leave web interface open, drag PDFs as they arrive
-2. **Bulk Organization**: Upload many PDFs, review all at once
-3. **Careful Review**: Always check suggestions before organizing
-
-### Category Management
-
-- Edit categories to match your structure
-- Use existing categories when possible
-- Create subcategories with `/` (e.g., `Science/Biology/Zoology`)
-
-### Filename Editing
-
-- AI suggests better names for gibberish files
-- Edit names before organizing
-- Keep names descriptive but concise
-
-## 🔐 Security Notes
-
-### Local use only
-
-The web interface binds to `127.0.0.1:5000` and has no authentication. It is not designed for network exposure. Requests from other origins (other websites in your browser) are rejected.
-
-### API key handling
-
-- The API key you enter is kept on the server side only and is never returned to the browser.
-- It is used only to call your chosen AI provider.
-- Re-enter it after restarting the application.
-
-### What is sent to the AI provider
-
-PDFs are processed locally and are not uploaded to the provider. By default only filenames and PDF metadata (title and author) are sent. If you tick **Send text previews of unclear files to the AI provider** in Settings, a short text preview of files with unclear names is also sent.
-
-## 📈 Future Enhancements
-
-Potential improvements:
-- [ ] User authentication
-- [ ] Multiple user accounts
-- [ ] Persistent settings storage
-- [ ] OCR for scanned PDFs
-- [ ] PDF preview thumbnails
-- [ ] Advanced search
-- [ ] Category templates
-- [ ] Undo functionality
-- [ ] Dark mode
-- [ ] Mobile-responsive design
-- [ ] Batch operations history
-
-## 🆘 Support
-
-Having issues? Check:
-
-1. **Console Output**: Look for error messages in terminal
-2. **Browser Console**: Check for JavaScript errors (F12)
-3. **Network Tab**: Inspect API calls
-4. **Log Files**: Check Flask logs
-
-## 🎉 Enjoy!
-
-The web interface makes PDF organization beautiful and intuitive. Drag, drop, review, organize!
-
-Happy organizing! 📚✨
+For interface checks on two viewport sizes and paired operator tasks, see the [workflow audit](../audits/2026-12-01-document-workflows.md) and [research protocol](../research/WORKFLOW_EVALUATION.md).

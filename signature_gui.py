@@ -36,7 +36,9 @@ class SignatureApp:
         self._icon_targets: list[tuple[Any, str, str, int, str]] = []
         self.icons.apply_window_icon(root, "app-pdf-signer")
         self.root.title("PDF Signer · Chwezi PDF Suite")
-        self.root.minsize(940, 900)
+        # Keep the primary signing action and activity log reachable on a
+        # 1366x768 desktop while allowing larger windows to breathe.
+        self.root.minsize(900, 680)
         self.theme = load_theme()
         self.palette = apply_ttk_theme(root, self.theme)
 
@@ -54,6 +56,8 @@ class SignatureApp:
         self.opacity = tk.DoubleVar(value=100)
         self.rotation = tk.IntVar(value=0)
         self._pos_buttons: dict[str, tk.Button] = {}
+        self._signing = False
+        self.sign_button = None
 
         self._build()
         self._apply_theme()
@@ -66,7 +70,7 @@ class SignatureApp:
         main.grid(row=0, column=0, sticky="nsew")
         main.columnconfigure(0, weight=3)
         main.columnconfigure(1, weight=2)
-        main.rowconfigure(2, weight=1)
+        main.rowconfigure(1, weight=1)
 
         header = ttk.Frame(main, style="App.TFrame")
         header.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 18))
@@ -82,8 +86,18 @@ class SignatureApp:
         self.theme_btn = ttk.Button(header, command=self._toggle_theme)
         self.theme_btn.grid(row=0, column=1, rowspan=2, sticky="e")
 
-        files = ttk.LabelFrame(main, text=" 01 · Files ", style="Card.TLabelframe")
-        files.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(0, 12))
+        notebook = ttk.Notebook(main)
+        notebook.grid(row=1, column=0, columnspan=2, sticky="nsew", pady=(0, 10))
+        files_tab = ttk.Frame(notebook, padding=12, style="App.TFrame")
+        placement_tab = ttk.Frame(notebook, padding=12, style="App.TFrame")
+        activity_tab = ttk.Frame(notebook, padding=12, style="App.TFrame")
+        notebook.add(files_tab, text="Files")
+        notebook.add(placement_tab, text="Placement")
+        notebook.add(activity_tab, text="Activity")
+        self.notebook = notebook
+
+        files = ttk.LabelFrame(files_tab, text="Files", style="Card.TLabelframe")
+        files.pack(fill="x", expand=False)
         files.columnconfigure(1, weight=1)
         self._file_row(
             files,
@@ -119,8 +133,11 @@ class SignatureApp:
         batch_check.grid(row=3, column=0, columnspan=3, sticky="w", pady=(6, 0))
         self._bind_icon(batch_check, "actions", "copy", 16)
 
-        config = ttk.LabelFrame(main, text=" 02 · Placement ", style="Card.TLabelframe")
-        config.grid(row=2, column=0, sticky="nsew", padx=(0, 6))
+        placement_tab.columnconfigure(0, weight=1)
+        placement_tab.columnconfigure(1, weight=0)
+        placement_tab.rowconfigure(0, weight=1)
+        config = ttk.LabelFrame(placement_tab, text="Placement", style="Card.TLabelframe")
+        config.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
         config.columnconfigure(1, weight=1)
 
         pages_label = ttk.Label(config, text="Pages", style="Card.TLabel")
@@ -210,9 +227,9 @@ class SignatureApp:
             scale.grid(row=row, column=1, sticky="ew", padx=8)
             self._on_slider(variable.get(), value_label, resolution)
 
-        preview = ttk.LabelFrame(main, text=" Live preview ", style="Card.TLabelframe")
-        preview.grid(row=2, column=1, sticky="nsew", padx=(6, 0))
-        self.canvas = tk.Canvas(preview, width=260, height=330, highlightthickness=1)
+        preview = ttk.LabelFrame(placement_tab, text="Live preview", style="Card.TLabelframe")
+        preview.grid(row=0, column=1, sticky="nsew")
+        self.canvas = tk.Canvas(preview, width=260, height=240, highlightthickness=1)
         self.canvas.pack(expand=True)
 
         for variable in (
@@ -227,13 +244,14 @@ class SignatureApp:
             variable.trace_add("write", lambda *_: self._update_preview())
 
         actions = ttk.Frame(main, style="App.TFrame")
-        actions.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(12, 10))
+        actions.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(0, 8))
         sign_button = ttk.Button(
             actions,
             text="Sign selected PDF files",
             command=self._sign,
             style="Primary.TButton",
         )
+        self.sign_button = sign_button
         sign_button.pack(side="left")
         self._bind_icon(sign_button, "actions", "pen-line", 17)
         ttk.Label(
@@ -242,8 +260,8 @@ class SignatureApp:
             style="Subtitle.TLabel",
         ).pack(side="left", padx=(14, 0))
 
-        activity = ttk.LabelFrame(main, text=" Activity ", style="Card.TLabelframe")
-        activity.grid(row=4, column=0, columnspan=2, sticky="nsew")
+        activity = ttk.LabelFrame(activity_tab, text="Activity", style="Card.TLabelframe")
+        activity.pack(fill="both", expand=True)
         activity.columnconfigure(0, weight=1)
         self.log = tk.Text(
             activity,
@@ -379,7 +397,9 @@ class SignatureApp:
             return
         canvas = self.canvas
         canvas.delete("all")
-        width, height, margin = 260, 330, 14
+        width = max(220, canvas.winfo_width() or 260)
+        height = max(200, canvas.winfo_height() or 240)
+        margin = 14
         page_height = height - 2 * margin
         page_width = page_height * (210 / 297)
         page_x = (width - page_width) / 2
@@ -449,6 +469,8 @@ class SignatureApp:
         self.root.after(0, append)
 
     def _sign(self) -> None:
+        if self._signing:
+            return
         signature = self.sig_path.get().strip()
         source = self.input_path.get().strip()
         output = self.output_path.get().strip()
@@ -468,20 +490,34 @@ class SignatureApp:
             messagebox.showerror("Output needed", "Choose where the signed copy should be saved.")
             return
 
+        # Read Tk variables on the UI thread. Tkinter variables are not safe
+        # to read from the worker while the user is changing a control.
+        batch_mode = self.batch_mode.get()
+        position = self.position.get()
+        scale = self.scale.get() / 100
+        x_offset = self.x_offset.get()
+        y_offset = self.y_offset.get()
+        opacity = self.opacity.get() / 100
+        rotation = self.rotation.get()
+        skip_pages = self.skip_var.get().strip()
+        self._signing = True
+        if self.sign_button is not None:
+            self.sign_button.configure(state="disabled")
+
         def run() -> None:
             try:
                 signer = self.signature_factory(
                     signature_image_path=signature,
-                    position=self.position.get(),
-                    scale=self.scale.get() / 100,
-                    x_offset=self.x_offset.get(),
-                    y_offset=self.y_offset.get(),
-                    opacity=self.opacity.get() / 100,
-                    rotation=self.rotation.get(),
+                    position=position,
+                    scale=scale,
+                    x_offset=x_offset,
+                    y_offset=y_offset,
+                    opacity=opacity,
+                    rotation=rotation,
                     pages=pages,
-                    skip_pages=self.skip_var.get().strip(),
+                    skip_pages=skip_pages,
                 )
-                if self.batch_mode.get():
+                if batch_mode:
                     self._write_log(f"Signing folder: {source}")
                     result = signer.batch_sign_pdfs(source, output)
                     self._write_log(
@@ -500,8 +536,15 @@ class SignatureApp:
                         self._write_log(f"Could not sign PDF · {result['error']}")
             except Exception as exc:  # The worker reports third-party PDF failures in the UI.
                 self._write_log(f"Could not sign PDF · {exc}")
+            finally:
+                self.root.after(0, self._finish_signing)
 
         threading.Thread(target=run, daemon=True).start()
+
+    def _finish_signing(self) -> None:
+        self._signing = False
+        if self.sign_button is not None:
+            self.sign_button.configure(state="normal")
 
 
 def launch_signature_gui(signature_factory: Callable[..., Any]) -> None:
@@ -509,7 +552,8 @@ def launch_signature_gui(signature_factory: Callable[..., Any]) -> None:
     SignatureApp(root, signature_factory)
     root.update_idletasks()
     width = max(root.winfo_reqwidth(), 980)
-    height = max(root.winfo_reqheight(), 960)
+    available_height = max(680, root.winfo_screenheight() - 40)
+    height = min(max(root.winfo_reqheight(), 680), available_height)
     root.geometry(
         centered_geometry(
             width,

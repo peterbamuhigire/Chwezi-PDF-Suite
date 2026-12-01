@@ -8,6 +8,40 @@ Complete guide to signing PDFs with the Chwezi PDF Suite.
 
 The PDF Signature Tool lets you add PNG signature images to PDFs with extensive configuration options. **No AI credits required** - pure PDF manipulation.
 
+## Current operating contract
+
+Signing is local image stamping, not a cryptographic PDF signature or a provider
+upload. A PNG is composited over selected pages. The source PDF is not replaced:
+single-file signing writes a sibling `<source>_signed.pdf` by default; directory
+signing writes to `signed/` by default and preserves the input folder structure.
+An explicit output path must not be the source (including an existing Windows
+path alias). Outputs are staged beside the destination and replaced only after a
+complete write, so a failed run leaves the previous destination intact.
+
+The maintained desktop signer has `Files`, `Placement`, and `Activity` tabs. Its
+placement defaults are bottom-left, 11% of A4 portrait width, 0.5-inch margins,
+full opacity, all pages, and zero rotation. The range and exempt-page controls
+are independent: `--skip-pages` always wins. While a run is active the sign
+button is disabled; a second concurrent run cannot be started from that window.
+The activity log reports signed pages and failures. Batch runs continue after an
+individual file failure and write `signature_log.json` in the output directory.
+
+The direct CLI is `python pdf_signature.py`; use `--gui` or no arguments for the
+desktop interface. The CLI accepts one PDF or a directory, `--pages`,
+`--skip-pages`, position, scale, margins, opacity, rotation, and `--quiet`.
+It returns a non-zero exit status when input validation, dependencies, or any
+batch item fails. Unsupported encrypted/password-protected inputs are not
+decrypted by this tool.
+
+The stamp path caches reusable page overlays and uses a bounded cache for varied
+page sizes and rotations. PDF metadata, links, annotations, and form-root
+references are retained where the active PDF engine supports them. Screen-reader
+evaluation and representative-user observation remain **NOT ASSESSED**.
+
+See the [document-workflow audit](../audits/2026-12-01-document-workflows.md)
+for the measured signing time and rendered fidelity checks. The
+[workflow evaluation protocol](../research/WORKFLOW_EVALUATION.md) defines the corresponding operator task.
+
 ## Quick Start
 
 ### Web Interface (Recommended)
@@ -113,7 +147,7 @@ Four corner positions available:
 └─────────────────┘
 ```
 
-**Default:** bottom-right
+**Default:** bottom-left
 
 **Examples:**
 ```bash
@@ -401,7 +435,7 @@ done
 
 ## Logging
 
-All signature operations are logged to `signature_log.json` in the output directory:
+Batch signature operations are logged to `signature_log.json` in the output directory:
 
 ```json
 {
@@ -446,6 +480,7 @@ Required:
 Optional:
   --output PATH         Output file/directory
   --pages OPTION        all|first|last|odd|even|"range"
+  --skip-pages PAGES    pages to leave unsigned, e.g. "2,5-7"
   --position POS        bottom-right|bottom-left|top-right|top-left
   --scale FLOAT         0.1-1.0 (default: 0.11)
   --x-offset FLOAT      0.1-2.0 inches (default: 0.5)
@@ -453,6 +488,7 @@ Optional:
   --opacity FLOAT       0.1-1.0 (default: 1.0)
   --rotation INT        0-360 degrees (default: 0)
   --quiet               Suppress output
+  --gui                 Launch the desktop interface
 ```
 
 ## Examples

@@ -73,16 +73,34 @@ body {
 
 /* Header */
 .header {
-    background: var(--card-bg);
-    padding: 28px 30px;
-    border: 1px solid var(--border);
-    border-radius: 18px;
-    box-shadow: var(--shadow);
-    margin-bottom: 22px;
     display: grid;
-    grid-template-columns: minmax(280px, 1fr) auto;
-    gap: 24px;
-    align-items: end;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 16px;
+    align-items: center;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 22px;
+}
+
+.header > .btn-theme { justify-self: end; }
+.header-actions {
+    grid-column: 1 / -1;
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+}
+.header-actions .btn {
+    width: auto;
+    flex: 0 0 auto;
+    background: transparent;
+    color: var(--text-light);
+    border: 0;
+    border-bottom: 3px solid transparent;
+    border-radius: 0;
+    box-shadow: none;
+}
+.header-actions .btn[aria-current="page"] {
+    color: var(--primary);
+    border-bottom-color: var(--primary);
 }
 
 .header-identity {
@@ -196,12 +214,7 @@ body {
     max-width: 650px;
 }
 
-.header-actions {
-    display: flex;
-    gap: 8px;
-    justify-content: flex-end;
-    flex-wrap: wrap;
-}
+
 
 /* Sections */
 .section {
@@ -411,11 +424,6 @@ body {
     background: var(--success-soft);
 }
 
-.result-card.rejected {
-    opacity: 0.5;
-    border-color: var(--danger);
-}
-
 .result-header {
     display: flex;
     justify-content: space-between;
@@ -436,19 +444,26 @@ body {
     margin-right: 7px;
 }
 
-.result-actions {
-    display: flex;
-    gap: 8px;
+.result-filename input {
+    width: 1.25rem;
+    height: 1.25rem;
+    flex-shrink: 0;
+    accent-color: var(--primary);
 }
+.result-filename { overflow-wrap: anywhere; flex-wrap: wrap; }
+.btn:disabled { opacity: 0.6; cursor: default; }
+[hidden] { display: none !important; }
 
 .result-body {
     display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto;
     gap: 10px;
 }
 
 .result-field {
     display: grid;
-    grid-template-columns: 120px 1fr;
+    align-content: start;
+    min-width: 0;
     gap: 10px;
 }
 
@@ -897,14 +912,18 @@ body {
     }
 
     .header {
-        grid-template-columns: 1fr;
-        align-items: start;
-        padding: 24px;
+        gap: 8px;
+        padding: 6px 0;
     }
 
-    .header-actions {
-        justify-content: flex-start;
-    }
+    .header-actions { min-width: 0; }
+    .header-actions .btn { width: auto; padding-inline: 10px; }
+    .header > .btn-theme { width: auto; }
+    .header-identity { gap: 8px; }
+    .app-mark { width: 36px; height: 36px; }
+    .result-body { grid-template-columns: minmax(0, 1fr); }
+    .result-field { gap: 4px; }
+    .results-actions .btn { width: auto; }
 
     .section {
         padding: 20px;

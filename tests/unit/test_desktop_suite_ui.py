@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import re
 import sys
+import time
 import tomllib
 from pathlib import Path
 
@@ -56,14 +57,16 @@ def test_customtkinter_colours_expose_light_and_dark_values() -> None:
     assert colour("text_primary") == (LIGHT.text_primary, DARK.text_primary)
 
 
-def test_frozen_launcher_resolves_installed_sibling_executable(monkeypatch) -> None:
+def test_frozen_launcher_resolves_installed_sibling_executable(monkeypatch, tmp_path) -> None:
     launcher = _load_launcher()
     monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "executable", r"C:\Program Files\Chwezi\ChweziPDFSuite.exe")
+    suffix = ".exe" if sys.platform == "win32" else ""
+    install = tmp_path / "Chwezi PDF Suite"
+    monkeypatch.setattr(sys, "executable", str(install / f"ChweziPDFSuite{suffix}"))
 
     command = launcher.command_for(launcher.TOOLS[1])
 
-    assert command == [r"C:\Program Files\Chwezi\ChweziSigner.exe"]
+    assert command == [str(install / f"ChweziSigner{suffix}")]
 
 
 def test_source_launcher_uses_python_entry_script(monkeypatch) -> None:
@@ -159,3 +162,55 @@ def test_desktop_suite_manifest_uses_the_batch_organizer() -> None:
 def test_icon_source_rejects_path_traversal() -> None:
     with pytest.raises(ValueError):
         icon_source("navigation", "../settings")
+
+
+def test_desktop_review_applies_edited_folder_and_name_to_one_file(tmp_path, monkeypatch):
+    tk = pytest.importorskip("tkinter")
+    from pypdf import PdfWriter
+
+    from organize_batch import BatchPDFOrganizer
+    from organizer_gui import OrganizerApp
+
+    try:
+        root = tk.Tk()
+    except tk.TclError as exc:
+        pytest.skip(f"Tk display unavailable: {exc}")
+    root.withdraw()
+    try:
+        source, library = tmp_path / "incoming", tmp_path / "library"
+        source.mkdir()
+        for name in ("Guide__2026.pdf", "Second.pdf"):
+            writer = PdfWriter()
+            writer.add_blank_page(100, 100)
+            writer.write(source / name)
+        original = (source / "Guide__2026.pdf").read_bytes()
+        app = OrganizerApp(root, BatchPDFOrganizer, tmp_path / "settings.json")
+        app.source.set(str(source))
+        app.library.set(str(library))
+
+        def finish():
+            deadline = time.monotonic() + 15
+            while app.busy and time.monotonic() < deadline:
+                root.update()
+                time.sleep(0.01)
+            assert not app.busy, app.status.get()
+
+        app.preview.invoke()
+        finish()
+        app.tree.selection_set(
+            next(key for key, row in app.rows.items() if row["filename"] == "Guide__2026.pdf")
+        )
+        root.update()
+        edits = iter(["Reviewed guide", "Research/Reviewed"])
+        monkeypatch.setattr("tkinter.simpledialog.askstring", lambda *_a, **_kw: next(edits))
+        monkeypatch.setattr("tkinter.messagebox.askyesno", lambda *_a, **_kw: True)
+        app.rename.invoke()
+        app.change_folder.invoke()
+        app.apply.invoke()
+        finish()
+
+        assert (library / "Research" / "Reviewed" / "Reviewed guide.pdf").read_bytes() == original
+        assert [path.name for path in source.iterdir()] == ["Second.pdf"]
+        assert len(app.rows) == 1
+    finally:
+        root.destroy()

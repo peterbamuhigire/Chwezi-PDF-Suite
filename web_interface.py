@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 from flask import Flask, jsonify, render_template, request, send_from_directory, session
 from werkzeug.utils import secure_filename
 
-from organize_batch import BatchPDFOrganizer
+from organize_batch import BatchPDFOrganizer, safe_pdf_filename
 from pdf_signature import PDFSignature
 
 app = Flask(__name__)
@@ -42,7 +42,11 @@ def _evict_idle_sessions(now):
         s for s, st in _server_state.items() if now - st['last_seen'] > SESSION_IDLE_SECONDS
     ]:
         stale = _server_state.pop(sid)
-        for filepath in [*stale['uploads'].values(), *stale['sign_uploads'].values()]:
+        paths = [*stale['uploads'].values(), *stale['sign_uploads'].values(),
+                 *stale['signed'].values()]
+        if stale.get('signature'):
+            paths.append(stale['signature'])
+        for filepath in paths:
             with contextlib.suppress(OSError):  # a locked file must not fail another user's request
                 filepath.unlink(missing_ok=True)
 
@@ -55,15 +59,13 @@ def _state():
         if sid not in _server_state:
             sid = secrets.token_urlsafe(32)
             session['sid'] = sid
-            _server_state[sid] = {'api_key': '', 'uploads': {}, 'sign_uploads': {}}
+            _server_state[sid] = {'api_key': '', 'uploads': {}, 'sign_uploads': {}, 'signed': {}}
         _server_state[sid]['last_seen'] = now
         return _server_state[sid]
 
 
 def _register_upload(registry, folder, file):
-    name = secure_filename(file.filename or '')
-    if not name.lower().endswith('.pdf'):
-        name = 'document.pdf'
+    name = safe_pdf_filename(Path((file.filename or '').replace(chr(92), '/')).name, 'document.pdf')
     file_id = uuid.uuid4().hex
     filepath = folder / f"{file_id}_{name}"
     file.save(filepath)
@@ -112,7 +114,10 @@ def settings():
     if request.method == 'POST':
         data = request.get_json(silent=True) or {}
         session['ebooks_folder'] = data.get('ebooks_folder')
-        session['provider'] = data.get('provider', 'gemini')
+        provider = data.get('provider', session.get('provider', 'local'))
+        if provider != session.get('provider'):
+            state['api_key'] = ''
+        session['provider'] = provider
         session['batch_delay'] = data.get('batch_delay', 10)
         session['content_analysis'] = data.get('content_analysis') is True
         api_key = str(data.get('api_key') or '').strip()
@@ -123,7 +128,7 @@ def settings():
 
     return jsonify({
         'ebooks_folder': session.get('ebooks_folder', ''),
-        'provider': session.get('provider', 'gemini'),
+        'provider': session.get('provider', 'local'),
         'has_api_key': bool(state['api_key']),
         'content_analysis': session.get('content_analysis', False),
         'batch_delay': session.get('batch_delay', 10)
@@ -157,7 +162,7 @@ def analyze_pdfs():
     file_infos = data.get('files', [])
     state = _state()
 
-    if not state['api_key']:
+    if session.get('provider', 'local') != 'local' and not state['api_key']:
         return jsonify({'error': 'API key not configured'}), 400
 
     if not session.get('ebooks_folder'):
@@ -169,7 +174,7 @@ def analyze_pdfs():
             downloads_folder=app.config['UPLOAD_FOLDER'],
             ebooks_folder=session.get('ebooks_folder'),
             api_key=state['api_key'],
-            provider=session.get('provider', 'gemini'),
+            provider=session.get('provider', 'local'),
             use_content_analysis=session.get('content_analysis', False)
         )
 
@@ -178,38 +183,32 @@ def analyze_pdfs():
         for file_info in file_infos:
             pdf_path = _resolve_upload(state['uploads'], file_info)
             if pdf_path is not None:
-                info = organizer.get_pdf_info(pdf_path)
+                info = organizer.get_pdf_info(pdf_path, filename=_display_name(pdf_path))
                 info['id'] = file_info['id']
-                info['filename'] = _display_name(pdf_path)
                 pdf_list.append(info)
 
         # Load categories
         categories = organizer.load_or_analyze_categories()
 
         # Batch categorize
-        categorizations = organizer.batch_categorize_all(pdf_list, categories)
+        categorizations = []
+        for start in range(0, len(pdf_list), organizer.chunk_size):
+            chunk = pdf_list[start:start + organizer.chunk_size]
+            categorizations.extend(
+                {**item, 'number': item['number'] + start}
+                for item in organizer.batch_categorize_all(chunk, categories)
+            )
 
-        # Match results
-        results = []
-        categorization_map = {cat['number']: cat for cat in categorizations}
-
-        for i, pdf_info in enumerate(pdf_list, 1):
-            cat_result = categorization_map.get(i, {
-                'category': 'Uncategorized',
-                'confidence': 'low',
-                'rename': None
-            })
-
-            results.append({
-                'id': pdf_info['id'],
-                'filename': pdf_info['filename'],
-                'category': cat_result.get('category', 'Uncategorized'),
-                'confidence': cat_result.get('confidence', 'low'),
-                'rename': cat_result.get('rename'),
-                'is_gibberish': pdf_info.get('is_gibberish', False),
-                'has_content': pdf_info.get('has_content', False),
-                'approved': False  # User needs to approve
-            })
+        categorization_map = {item['number']: item for item in categorizations}
+        plan = [organizer.make_sort_result(info, categorization_map[i])
+                for i, info in enumerate(pdf_list, 1)]
+        organizer.resolve_preview_names(plan)
+        results = [{
+            'id': info['id'], 'filename': row['filename'], 'category': row['category'],
+            'confidence': row['confidence'], 'rename': row['rename_to'],
+            'is_gibberish': info['is_gibberish'], 'has_content': info['has_content'],
+            'approved': False,
+        } for info, row in zip(pdf_list, plan, strict=True)]
 
         organizer.cleanup()
 
@@ -229,18 +228,18 @@ def organize_pdfs():
     approved_files = data.get('files', [])
     state = _state()
 
-    if not state['api_key']:
-        return jsonify({'error': 'API key not configured'}), 400
+    if not session.get('ebooks_folder'):
+        return jsonify({'error': 'Destination library not configured'}), 400
 
     try:
         organizer = BatchPDFOrganizer(
             downloads_folder=app.config['UPLOAD_FOLDER'],
             ebooks_folder=session.get('ebooks_folder'),
-            api_key=state['api_key'],
-            provider=session.get('provider', 'gemini')
+            provider='local',
         )
 
         organized = []
+        moved_ids = []
         failed = []
 
         for file_info in approved_files:
@@ -261,6 +260,7 @@ def organize_pdfs():
                 destination = organizer.move_pdf(result)
                 organizer.log['organized_files'].append({**result, 'destination': str(destination)})
                 organized.append(filename)
+                moved_ids.append(file_info['id'])
                 state['uploads'].pop(file_info['id'], None)
 
             except Exception as e:
@@ -275,6 +275,7 @@ def organize_pdfs():
         return jsonify({
             'success': True,
             'organized': organized,
+            'moved_ids': moved_ids,
             'failed': failed
         })
 
@@ -385,8 +386,7 @@ def get_categories():
         organizer = BatchPDFOrganizer(
             downloads_folder=app.config['UPLOAD_FOLDER'],
             ebooks_folder=ebooks_folder,
-            api_key='dummy',  # Not needed for category analysis
-            provider='gemini'
+            provider='local'
         )
 
         categories = organizer.load_or_analyze_categories()
@@ -438,15 +438,19 @@ def upload_signature_image():
         sig_folder = app.config['UPLOAD_FOLDER'] / 'signatures'
         sig_folder.mkdir(exist_ok=True)
 
-        filepath = sig_folder / filename
+        filepath = sig_folder / f"{uuid.uuid4().hex}.png"
 
         # Write file data
         with open(filepath, 'wb') as f:
             f.write(file_data)
 
         # Store in session
-        session['signature_path'] = str(filepath)
-        session['signature_filename'] = filename
+        state = _state()
+        previous = state.get('signature')
+        state['signature'] = filepath
+        if previous:
+            with contextlib.suppress(OSError):
+                previous.unlink(missing_ok=True)
 
         return jsonify({
             'success': True,
@@ -484,9 +488,10 @@ def upload_pdfs_for_signing():
 def process_signature():
     """Sign PDFs with configured signature"""
     data = request.get_json(silent=True) or {}
-    sign_uploads = _state()['sign_uploads']
+    state = _state()
+    sign_uploads = state['sign_uploads']
 
-    signature_path = session.get('signature_path')
+    signature_path = state.get('signature')
     if not signature_path or not Path(signature_path).exists():
         return jsonify({'error': 'Signature image not uploaded'}), 400
 
@@ -542,14 +547,17 @@ def process_signature():
             try:
                 # Output path
                 output_filename = f"{Path(pdf_info['filename']).stem}_signed.pdf"
-                output_path = signed_folder / output_filename
+                download_id = uuid.uuid4().hex
+                output_path = signed_folder / f"{download_id}_{output_filename}"
 
                 # Sign PDF
                 result = signer.add_signature_to_pdf(str(pdf_path), str(output_path))
 
                 if result['success']:
+                    state['signed'][download_id] = output_path
                     signed_files.append({
                         'filename': output_filename,
+                        'download_id': download_id,
                         'total_pages': result['total_pages'],
                         'pages_signed': result['pages_signed']
                     })
@@ -575,11 +583,14 @@ def process_signature():
         return jsonify({'error': str(e)}), 500
 
 
-@app.route('/api/signature/download/<filename>')
-def download_signed_pdf(filename):
-    """Download signed PDF"""
-    signed_folder = app.config['UPLOAD_FOLDER'] / 'signed'
-    return send_from_directory(signed_folder, filename, as_attachment=True)
+@app.route('/api/signature/download/<download_id>')
+def download_signed_pdf(download_id):
+    """Serve the reviewed output with its original user-facing name."""
+    path = _state()['signed'].get(download_id)
+    if path is None:
+        return jsonify({'error': 'Signed PDF not found'}), 404
+    return send_from_directory(path.parent, path.name, as_attachment=True,
+                               download_name=_display_name(path))
 
 
 def open_browser():

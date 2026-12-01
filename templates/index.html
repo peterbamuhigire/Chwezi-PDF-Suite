@@ -20,18 +20,17 @@
             <div class="header-identity">
                 <span class="ui-icon app-mark icon-app-organizer" aria-hidden="true"></span>
                 <div class="header-copy">
-                    <h1>PDF Organizer</h1>
-                    <p class="tagline">Review, categorize, and organize a document collection from one calm workspace.</p>
+                    <h1>Chwezi PDF Suite</h1>
                 </div>
             </div>
-            <div class="header-actions">
-                <button class="btn btn-secondary" onclick="showUpload()"><span class="ui-icon icon-files" aria-hidden="true"></span>Organize</button>
-                <button class="btn btn-secondary" onclick="showBrowser()"><span class="ui-icon icon-library" aria-hidden="true"></span>Library</button>
-                <button class="btn btn-secondary" onclick="showStats()"><span class="ui-icon icon-chart-column" aria-hidden="true"></span>Statistics</button>
-                <button class="btn btn-secondary" onclick="showSignature()"><span class="ui-icon icon-file-signature" aria-hidden="true"></span>Sign PDFs</button>
-                <button class="btn btn-secondary" onclick="showSettings()"><span class="ui-icon icon-settings" aria-hidden="true"></span>Settings</button>
                 <button id="themeToggle" class="btn btn-theme" type="button" onclick="toggleTheme()" aria-label="Switch colour theme"><span class="ui-icon icon-moon" aria-hidden="true"></span>Theme</button>
-            </div>
+            <nav class="header-actions" aria-label="Workspace">
+                <button class="btn btn-secondary" data-section="upload" aria-current="page" onclick="showUpload()"><span class="ui-icon icon-files" aria-hidden="true"></span>Organize</button>
+                <button class="btn btn-secondary" data-section="browser" onclick="showBrowser()"><span class="ui-icon icon-library" aria-hidden="true"></span>Library</button>
+                <button class="btn btn-secondary" data-section="stats" onclick="showStats()"><span class="ui-icon icon-chart-column" aria-hidden="true"></span>Statistics</button>
+                <button class="btn btn-secondary" data-section="signature" onclick="showSignature()"><span class="ui-icon icon-file-signature" aria-hidden="true"></span>Sign PDFs</button>
+                <button class="btn btn-secondary" data-section="settings" onclick="showSettings()"><span class="ui-icon icon-settings" aria-hidden="true"></span>Settings</button>
+            </nav>
         </header>
 
         <!-- Main Content -->
@@ -40,8 +39,8 @@
             <section id="uploadSection" class="section">
                 <div class="upload-area" id="dropZone">
                     <span class="ui-icon upload-icon icon-file-up" aria-hidden="true"></span>
-                    <h2>Bring in the PDFs you want to organize</h2>
-                    <p>Drop files here, or choose them from this computer.</p>
+                    <h2>Organize PDFs</h2>
+                    <p>Choose PDFs to preview their destination folders and filenames.</p>
                     <input type="file" id="fileInput" multiple accept=".pdf" hidden>
                     <button class="btn btn-primary" onclick="document.getElementById('fileInput').click()">
                         <span class="ui-icon icon-folder-open" aria-hidden="true"></span>Choose Files
@@ -65,14 +64,15 @@
 
             <!-- Analysis Results -->
             <section id="resultsSection" class="section" style="display: none;">
-                <h2>Categorization results</h2>
-                <p class="subtitle">Review and approve suggestions before organizing</p>
+                <h2>Review files</h2>
+                <p class="subtitle">Edit the destination names and select the files to organize.</p>
 
                 <div class="results-actions">
-                    <button class="btn btn-success" onclick="approveAll()"><span class="ui-icon icon-check-check" aria-hidden="true"></span>Approve all</button>
-                    <button class="btn btn-danger" onclick="rejectAll()"><span class="ui-icon icon-ban" aria-hidden="true"></span>Reject all</button>
-                    <button class="btn btn-primary" onclick="organizeApproved()">
-                        <span class="ui-icon icon-folder-input" aria-hidden="true"></span>Organize approved files
+                    <button class="btn btn-secondary" onclick="showFileList()">Change files</button>
+                    <button class="btn btn-success" onclick="approveAll()"><span class="ui-icon icon-check-check" aria-hidden="true"></span>Select all</button>
+                    <button class="btn btn-secondary" onclick="rejectAll()"><span class="ui-icon icon-ban" aria-hidden="true"></span>Clear selection</button>
+                    <button class="btn btn-primary" id="moveApproved" disabled onclick="organizeApproved()">
+                        <span class="ui-icon icon-folder-input" aria-hidden="true"></span>Move selected files
                     </button>
                 </div>
 
@@ -84,21 +84,22 @@
                 <h2>Settings</h2>
 
                 <div class="form-group">
-                    <label for="ebooksFolder"><span class="ui-icon icon-folder" aria-hidden="true"></span>Ebooks Folder</label>
+                    <label for="ebooksFolder"><span class="ui-icon icon-folder" aria-hidden="true"></span>Destination library</label>
                     <input type="text" id="ebooksFolder" placeholder="F:\ebooks" class="input">
                     <small>Where organized PDFs will be stored</small>
                 </div>
 
                 <div class="form-group">
-                    <label for="provider"><span class="ui-icon icon-brain-circuit" aria-hidden="true"></span>AI Provider</label>
+                    <label for="provider"><span class="ui-icon icon-brain-circuit" aria-hidden="true"></span>Categorize with</label>
                     <select id="provider" class="input">
+                        <option value="local">Local rules · no API key</option>
                         <option value="gemini">Gemini (Google)</option>
                         <option value="anthropic">Anthropic (Claude)</option>
                         <option value="deepseek">DeepSeek</option>
                     </select>
                 </div>
 
-                <div class="form-group">
+                <div class="form-group" id="providerKeyGroup">
                     <label for="apiKey"><span class="ui-icon icon-key-round" aria-hidden="true"></span>API Key</label>
                     <input type="password" id="apiKey" placeholder="Enter your API key" class="input">
                     <small id="apiKeyHelp">Get your key at: <a href="#" id="apiKeyLink" target="_blank">...</a></small>
@@ -107,9 +108,9 @@
                 <div class="form-group">
                     <label class="checkbox-label" for="contentAnalysis">
                         <input type="checkbox" id="contentAnalysis">
-                        Send text previews of unclear files to the AI provider
+                        <span id="contentLabel">Read opening pages for unclear filenames</span>
                     </label>
-                    <small>Off by default. When off, only filenames and PDF titles leave this computer.</small>
+                    <small id="contentHelp">Local categorization keeps your documents on this computer.</small>
                 </div>
 
                 <div class="actions">
@@ -136,7 +137,7 @@
             <!-- PDF Signature Tool -->
             <section id="signatureSection" class="section" style="display: none;">
                 <h2>Sign PDFs</h2>
-                <p class="subtitle">Add your signature to PDFs - No AI credits required!</p>
+                <p class="subtitle">Place a signature image on the pages you choose.</p>
 
                 <!-- Signature Upload -->
                 <div class="signature-step">
@@ -283,7 +284,7 @@
         </div>
 
         <!-- Toast Notifications -->
-        <div id="toastContainer" class="toast-container"></div>
+        <div id="toastContainer" aria-live="polite" class="toast-container"></div>
     </div>
 
     <script src="{{ url_for('static', filename='js/app.js') }}"></script>

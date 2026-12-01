@@ -18,6 +18,9 @@ Features:
 import json
 import os
 import re
+import tempfile
+from bisect import bisect_right
+from collections import OrderedDict
 from contextlib import suppress
 from datetime import datetime
 from io import BytesIO
@@ -55,6 +58,19 @@ class PDFSignature:
     VALID_POSITIONS: ClassVar[list[str]] = ['bottom-right', 'bottom-left', 'top-right', 'top-left']
     VALID_PAGE_OPTIONS: ClassVar[list[str]] = ['all', 'first', 'last', 'odd', 'even']
     A4_PORTRAIT_WIDTH_POINTS = 595.2755905511812  # 210 mm at 72 PDF points/inch
+    OVERLAY_CACHE_LIMIT = 16
+
+    @staticmethod
+    def _same_path(left, right):
+        """Detect equal paths including existing aliases and Windows casing."""
+        left_abs = os.path.normcase(os.path.abspath(left))
+        right_abs = os.path.normcase(os.path.abspath(right))
+        if left_abs == right_abs:
+            return True
+        try:
+            return os.path.samefile(left, right)
+        except (FileNotFoundError, OSError):
+            return False
 
     def __init__(self, signature_image_path, position='bottom-left',
                  scale=0.11, x_offset=0.5, y_offset=0.5, opacity=1.0,
@@ -119,11 +135,16 @@ class PDFSignature:
         self.pages = pages
         self._validate_pages_format()
 
-        # Parse skip_pages into a set
-        self._skip_set = (
-            self._parse_page_range(skip_pages.strip())
+        # Compile ranges once; signing checks membership for every page.
+        self._skip_intervals = (
+            self._parse_page_intervals(skip_pages.strip())
             if skip_pages and skip_pages.strip()
-            else set()
+            else ()
+        )
+        self._page_intervals = (
+            self._parse_page_intervals(self.pages)
+            if self.pages not in self.VALID_PAGE_OPTIONS
+            else ()
         )
 
     def _validate_pages_format(self):
@@ -139,15 +160,10 @@ class PDFSignature:
             )
 
     @staticmethod
-    def _parse_page_range(range_str):
-        """Parse page lists like '2,5,9', '2, 5' or '1-3,10' into a set.
-
-        Commas are the documented separator; semicolons and plain spaces
-        are also accepted so '2 5' or '2;5' work. Ranges may contain spaces
-        around the dash ('1 - 3').
-        """
+    def _parse_page_intervals(range_str):
+        """Parse a page expression into sorted, merged inclusive intervals."""
         normalised = re.sub(r'\s*-\s*', '-', range_str.strip())
-        pages = set()
+        intervals = []
         for part in re.split(r'[,;\s]+', normalised):
             if not part:
                 continue
@@ -164,8 +180,34 @@ class PDFSignature:
                     f"Invalid page range '{part}'. Page numbers start at 1 "
                     "and a range must run low to high"
                 )
+            intervals.append((start, end))
+        merged = []
+        for start, end in sorted(intervals):
+            if merged and start <= merged[-1][1] + 1:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+            else:
+                merged.append((start, end))
+        return tuple(merged)
+
+    @staticmethod
+    def _parse_page_range(range_str):
+        """Parse page lists like '2,5,9', '2, 5' or '1-3,10' into a set.
+
+        Commas are the documented separator; semicolons and plain spaces
+        are also accepted so '2 5' or '2;5' work. Ranges may contain spaces
+        around the dash ('1 - 3').
+        """
+        pages = set()
+        for start, end in PDFSignature._parse_page_intervals(range_str):
             pages.update(range(start, end + 1))
         return pages
+
+    @staticmethod
+    def _interval_contains(intervals, page_num):
+        if not intervals:
+            return False
+        index = bisect_right(intervals, (page_num, float("inf"))) - 1
+        return index >= 0 and intervals[index][0] <= page_num <= intervals[index][1]
 
     def _should_sign_page(self, page_num, total_pages):
         """
@@ -179,7 +221,7 @@ class PDFSignature:
             bool: True if page should be signed
         """
         # Skip pages are never signed regardless of other settings
-        if page_num in self._skip_set:
+        if self._interval_contains(self._skip_intervals, page_num):
             return False
 
 
@@ -194,7 +236,7 @@ class PDFSignature:
         elif self.pages == 'even':
             return page_num % 2 == 0
         else:
-            return page_num in self._parse_page_range(self.pages)
+            return self._interval_contains(self._page_intervals, page_num)
 
     def _calculate_position(self, page_width, page_height, sig_width, sig_height):
         """
@@ -383,6 +425,8 @@ class PDFSignature:
         offsets remain exact regardless of page size or rotation.
         """
         doc = fitz.open(input_pdf_path)
+        overlay_cache = OrderedDict()
+        temporary_output = None
         try:
             total_pages = doc.page_count
             pages_signed = 0
@@ -412,22 +456,43 @@ class PDFSignature:
                 # show_pdf_page maps the overlay's full pagesize onto the
                 # target mediabox rect, so build the canvas at mediabox
                 # dimensions with a 0-origin (no mediabox offset baked in).
-                overlay_pdf = self._create_signature_overlay(
-                    mb_width, mb_height,
-                    0, 0,
-                    page_rotation,
-                )
-
-                overlay_doc = fitz.open("pdf", overlay_pdf.read())
+                cache_key = (mb_width, mb_height, page_rotation)
+                overlay_doc = overlay_cache.get(cache_key)
+                if overlay_doc is None:
+                    overlay_pdf = self._create_signature_overlay(
+                        mb_width, mb_height,
+                        0, 0,
+                        page_rotation,
+                    )
+                    overlay_doc = fitz.open("pdf", overlay_pdf.read())
+                    overlay_cache[cache_key] = overlay_doc
+                    if len(overlay_cache) > self.OVERLAY_CACHE_LIMIT:
+                        _, evicted = overlay_cache.popitem(last=False)
+                        evicted.close()
+                else:
+                    overlay_cache.move_to_end(cache_key)
                 page.show_pdf_page(mb, overlay_doc, 0, overlay=True)
-                overlay_doc.close()
                 pages_signed += 1
 
             os.makedirs(os.path.dirname(os.path.abspath(output_pdf_path)), exist_ok=True)
-            doc.save(output_pdf_path)
+            # Save beside the requested destination and replace only after a
+            # complete save. A failed signing run must not leave a truncated
+            # destination that looks like a valid signed copy.
+            fd, temporary_output = tempfile.mkstemp(
+                prefix=f".{Path(output_pdf_path).stem}-", suffix=".tmp",
+                dir=os.path.dirname(os.path.abspath(output_pdf_path)),
+            )
+            os.close(fd)
+            doc.save(temporary_output)
+            os.replace(temporary_output, output_pdf_path)
             return total_pages, pages_signed
         finally:
+            for overlay_doc in overlay_cache.values():
+                overlay_doc.close()
             doc.close()
+            if temporary_output:
+                with suppress(OSError):
+                    os.unlink(temporary_output)
 
     def add_signature_to_pdf(self, input_pdf_path, output_pdf_path=None):
         """
@@ -461,7 +526,7 @@ class PDFSignature:
 
             result['output_path'] = output_pdf_path
 
-            if os.path.abspath(output_pdf_path) == os.path.abspath(input_pdf_path):
+            if self._same_path(output_pdf_path, input_pdf_path):
                 raise ValueError(
                     "Output path is the same as the input path; "
                     "refusing to overwrite the source PDF"
@@ -480,12 +545,18 @@ class PDFSignature:
             reader = PdfReader(input_pdf_path)
             writer = PdfWriter()
 
+            # Clone the document root before replacing page content. This
+            # keeps document metadata, named destinations, annotations and
+            # AcroForm references that a bare add_page loop can discard.
+            writer.clone_document_from_reader(reader)
+
             total_pages = len(reader.pages)
             result['total_pages'] = total_pages
             pages_signed = 0
+            overlay_cache = OrderedDict()
 
             # Process each page
-            for page_num, page in enumerate(reader.pages, start=1):
+            for page_num, page in enumerate(writer.pages, start=1):
                 # Check if this page should be signed
                 if self._should_sign_page(page_num, total_pages):
                     # Get page dimensions and position from mediabox
@@ -501,32 +572,46 @@ class PDFSignature:
                     except (AttributeError, TypeError):
                         page_rotation = 0
 
-                    # Create signature overlay
-                    overlay_pdf = self._create_signature_overlay(
-                        page_width, page_height,
-                        mediabox_left, mediabox_bottom,
-                        page_rotation
+                    cache_key = (
+                        page_width, page_height, mediabox_left,
+                        mediabox_bottom, page_rotation,
                     )
-                    overlay_reader = PdfReader(overlay_pdf)
-                    overlay_page = overlay_reader.pages[0]
+                    overlay_page = overlay_cache.get(cache_key)
+                    if overlay_page is None:
+                        overlay_pdf = self._create_signature_overlay(
+                            page_width, page_height,
+                            mediabox_left, mediabox_bottom,
+                            page_rotation
+                        )
+                        overlay_page = PdfReader(overlay_pdf).pages[0]
+                        overlay_cache[cache_key] = overlay_page
+                        if len(overlay_cache) > self.OVERLAY_CACHE_LIMIT:
+                            overlay_cache.popitem(last=False)
+                    else:
+                        overlay_cache.move_to_end(cache_key)
                     self._match_overlay_boxes(overlay_page, page)
-
                     # Merge as a true overlay without allowing page expansion.
                     page.merge_page(overlay_page, expand=False, over=True)
                     pages_signed += 1
 
-                # Add page to output (signed or unsigned)
-                writer.add_page(page)
-
             # Write output PDF
             os.makedirs(os.path.dirname(os.path.abspath(output_pdf_path)), exist_ok=True)
-            with open(output_pdf_path, 'wb') as output_file:
+            fd, temporary_output = tempfile.mkstemp(
+                prefix=f".{Path(output_pdf_path).stem}-", suffix=".tmp",
+                dir=os.path.dirname(os.path.abspath(output_pdf_path)),
+            )
+            os.close(fd)
+            with open(temporary_output, 'wb') as output_file:
                 writer.write(output_file)
+            os.replace(temporary_output, output_pdf_path)
 
             result['pages_signed'] = pages_signed
             result['success'] = True
 
         except Exception as e:
+            if 'temporary_output' in locals() and temporary_output:
+                with suppress(OSError):
+                    os.unlink(temporary_output)
             result['error'] = str(e)
 
         return result
@@ -1010,20 +1095,84 @@ def check_dependencies():
     return missing
 
 
-def main():
-    """Launch the maintained themed signing interface."""
+def main(argv=None):
+    """Run the CLI, or launch the maintained GUI when no CLI is requested."""
+    import argparse
     import sys
+
+    if argv is None:
+        argv = sys.argv[1:]
+    if not argv or "--gui" in argv:
+        return _launch_gui()
+
+    parser = argparse.ArgumentParser(description="Add a PNG signature to PDF files.")
+    parser.add_argument("--signature", required=True, help="PNG signature image")
+    parser.add_argument("--input", required=True, help="PDF file or directory")
+    parser.add_argument("--output", help="Output PDF file or directory")
+    parser.add_argument("--pages", default="all", help="Page range or all, first, last, odd, even")
+    parser.add_argument("--skip-pages", default="", help="Pages to leave unsigned, e.g. 2,5-7")
+    parser.add_argument("--position", choices=PDFSignature.VALID_POSITIONS, default="bottom-left")
+    parser.add_argument("--scale", type=float, default=0.11)
+    parser.add_argument("--x-offset", type=float, default=0.5)
+    parser.add_argument("--y-offset", type=float, default=0.5)
+    parser.add_argument("--opacity", type=float, default=1.0)
+    parser.add_argument("--rotation", type=float, default=0)
+    parser.add_argument("--quiet", action="store_true", help="Suppress progress output")
+    args = parser.parse_args(argv)
 
     missing = check_dependencies()
     if missing:
         print(f"ERROR: Missing dependencies: {', '.join(missing)}")
         print(f"Install with: pip install {' '.join(missing)}")
-        sys.exit(1)
+        return 1
+
+    try:
+        signer = PDFSignature(
+            signature_image_path=args.signature,
+            position=args.position,
+            scale=args.scale,
+            x_offset=args.x_offset,
+            y_offset=args.y_offset,
+            opacity=args.opacity,
+            rotation=args.rotation,
+            pages=args.pages,
+            skip_pages=args.skip_pages,
+        )
+        if os.path.isdir(args.input):
+            result = signer.batch_sign_pdfs(args.input, args.output)
+            if not args.quiet:
+                print(f"Signed {result['successful']}/{result['total_pdfs']} PDFs. "
+                      f"Log: {result['log_path']}")
+            return 0 if result["total_pdfs"] > 0 and result["failed"] == 0 else 1
+
+        output = args.output
+        result = signer.add_signature_to_pdf(args.input, output)
+        if not result["success"]:
+            if not args.quiet:
+                print(f"ERROR: {result['error']}", file=sys.stderr)
+            return 1
+        if not args.quiet:
+            print(f"Signed {result['pages_signed']}/{result['total_pages']} pages. "
+                  f"Output: {result['output_path']}")
+        return 0
+    except (OSError, ValueError) as exc:
+        if not args.quiet:
+            print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+
+def _launch_gui():
+    missing = check_dependencies()
+    if missing:
+        print(f"ERROR: Missing dependencies: {', '.join(missing)}")
+        print(f"Install with: pip install {' '.join(missing)}")
+        return 1
 
     from signature_gui import launch_signature_gui
 
     launch_signature_gui(PDFSignature)
+    return 0
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(main())

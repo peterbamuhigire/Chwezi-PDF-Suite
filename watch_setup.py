@@ -65,13 +65,16 @@ def main():
 
     # Choose provider
     print()
-    print("Choose AI Provider:")
+    print("Choose how to categorize PDFs")
     print("1) Gemini")
     print("2) Anthropic")
     print("3) DeepSeek")
+    print("4) Local rules (no API key)")
     provider_choice = input("Select provider [1]: ").strip().lower()
 
-    if provider_choice in ["2", "anthropic", "a"]:
+    if provider_choice in ["4", "local", "l"]:
+        provider = "local"
+    elif provider_choice in ["2", "anthropic", "a"]:
         provider = "anthropic"
     elif provider_choice in ["3", "deepseek", "d"]:
         provider = "deepseek"
@@ -80,14 +83,16 @@ def main():
 
     # Get API key
     print()
-    if provider == "anthropic":
+    if provider == "local":
+        api_key = ""
+    elif provider == "anthropic":
         api_key = input("Enter Anthropic API key: ").strip()
     elif provider == "deepseek":
         api_key = input("Enter DeepSeek API key: ").strip()
     else:
         api_key = input("Enter Gemini API key: ").strip()
 
-    if not api_key or api_key.strip() == "":
+    if provider != "local" and not api_key:
         print("❌ ERROR: API key is required")
         input("Press Enter to exit...")
         return
@@ -109,9 +114,9 @@ def main():
 
     # Consent: content previews leave this computer only on an explicit yes
     print()
-    print("Content analysis: for unclear filenames, send a short text preview of the PDF")
-    print("to the AI provider so it can suggest a better name. Off unless you say yes.")
-    content_analysis = input("Send text previews to the AI provider? (y/N): ").strip().lower() in {"y", "yes"}
+    prompt = ("Read opening pages locally for unclear filenames? (y/N): " if provider == "local"
+              else "Send opening text of unclear PDFs to the provider? (y/N): ")
+    content_analysis = input(prompt).strip().lower() in {"y", "yes"}
 
     # Summary
     print()
@@ -121,9 +126,10 @@ def main():
     print(f"Downloads: {downloads}")
     print(f"Ebooks:    {ebooks}")
     print(f"Provider:  {provider.title()}")
-    print(f"API Key:   ...{api_key[-4:] if len(api_key) > 8 else '****'}")
+    if provider != "local":
+        print(f"API Key:   ...{api_key[-4:] if len(api_key) > 8 else '****'}")
     print(f"Delay:     {delay} seconds")
-    print(f"Previews:  {'sent for unclear files' if content_analysis else 'never sent'}")
+    print(f"Read opening pages: {'yes' if content_analysis else 'no'}")
     print()
     print("💡 Watch mode will:")
     print(f"   • Monitor {downloads} for new PDFs")

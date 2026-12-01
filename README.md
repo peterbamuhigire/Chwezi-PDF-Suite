@@ -12,7 +12,7 @@ web capabilities remain roadmap work.
 - A `chwezi` CLI with `version`, `capabilities`, and single-file `convert` commands
 - Non-destructive output collision policies and staged output promotion
 - Capability-aware PDF, DOCX, PPTX, EPUB, and legacy DOC to Markdown routes
-- Transitional legacy applications for visual signature placement and document organisation
+- Desktop and local web workflows for visual PDF signing, offline sorting and editable destination names
 
 The conversion routes extract text and structure. They do not promise pixel-perfect layout,
 OCR, image preservation, or cryptographic signing. Run `chwezi capabilities` to see which
@@ -28,6 +28,10 @@ cd Chwezi-PDF-Suite
 python -m pip install -e ".[dev,extract]"
 ```
 
+For all desktop, local web, signing and sorting workflows, use
+`uv sync --locked --extra suite --extra test` and run commands with that environment's Python. The comparative benchmarks
+use the same suite dependencies for both revisions.
+
 Dependencies are never installed silently at application runtime. Optional features report
 the missing capability and an explicit installation command.
 
@@ -41,27 +45,21 @@ From the repository root, open the document-tool launcher with:
 python index-app.py
 ```
 
-The launcher opens centered and provides Documents to Markdown, PDF organiser, and PDF Signer.
-Its saved light/dark preference applies to the complete interface and to each maintained GUI.
-The startup sequence raises the window once so it does not remain hidden behind another Windows
-application.
+Choose **Organize PDFs**, **Sign PDFs** or **Convert to Markdown**. Each opens in its own
+window. The launcher and tools share a light or dark appearance preference.
 
-To open the unified converter without the launcher:
+For a local sort, choose a source folder and destination library, then select **Preview files**.
+Review each original name, proposed name and folder. Double-click a row or press F2 to edit its
+filename. Use **Edit folder** or F3 to change the category. Select the rows to file and choose **Move selected**. New desktop profiles use local
+rules. Provider-assisted categorization is available in Settings.
+[Sorting and filename examples](docs/guides/SMART_RENAMING_GUIDE.md).
+
+To preview from a terminal or open the converter directly:
 
 ```bash
+python organize_batch.py --provider local --downloads incoming --ebooks library --dry-run
 python documents_to_markdown.py --gui
 ```
-
-If `index-app.py` exits immediately, verify the desktop dependency and reinstall it if needed:
-
-```bash
-python -c "import customtkinter; print(customtkinter.__version__)"
-python -m pip install "customtkinter>=5.2.0"
-```
-
-If the command remains running but no window is visible, use `Alt+Tab` once and confirm that no
-older launcher process is still running in Task Manager. The current launcher maps its window only
-after the Tk event loop starts, which avoids the previous invisible-start condition.
 
 ### Windows executable suite
 
@@ -105,6 +103,17 @@ print(result.output_files)
 
 Existing outputs are renamed by default (`report_1.md`, for example). Use the typed overwrite
 policy or CLI `--policy` option only when a different collision policy is intentional.
+
+## Measuring the workflow changes
+
+The [December workflow audit](docs/audits/2026-12-01-document-workflows.md) connects each change
+to its regression checks and before/after measurements. Reproduce signing and Markdown extraction
+with the [document benchmark](scripts/benchmark_document_workflows.py). Reproduce sorting and naming
+with the [sorting benchmark](scripts/benchmark_sorting.py) and its [labelled synthetic cases](docs/research/sorting-fixtures.json).
+
+For an operator study, use the [paired evaluation protocol](docs/research/WORKFLOW_EVALUATION.md)
+and make a private copy of the [observation template](docs/research/workflow-observations.csv).
+The template contains column names only. The suite runs without collecting participant telemetry.
 
 ## Engineering status
 

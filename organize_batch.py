@@ -12,22 +12,23 @@ This is the single organizer implementation for the repository:
 from __future__ import annotations
 
 import argparse
+import errno
 import json
+import math
 import os
 import re
 import shutil
 import sys
 import tempfile
-import threading
+import unicodedata
 from collections import defaultdict
 from collections.abc import Callable
+from contextlib import contextmanager, suppress
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
-from queue import Empty, Queue
+from urllib.parse import unquote
 
-from anthropic import Anthropic
-from google import genai
-from openai import OpenAI
 from pypdf import PdfReader
 
 from pdf_content_analyzer import PDFContentAnalyzer
@@ -41,6 +42,7 @@ DEFAULT_MODELS = {
     "gemini": "gemini-3.8-flash",
     "anthropic": "claude-haiku-5-5",
     "deepseek": "deepseek-flash",
+    "local": "deterministic-rules",
 }
 WINDOWS_RESERVED_NAMES = frozenset(
     {"CON", "PRN", "AUX", "NUL"}
@@ -49,6 +51,59 @@ WINDOWS_RESERVED_NAMES = frozenset(
 )
 _ILLEGAL_NAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _MAX_SEGMENT_LENGTH = 150
+_STOP_WORDS = frozenset(
+    [
+        "a",
+        "an",
+        "and",
+        "of",
+        "for",
+        "in",
+        "on",
+        "to",
+        "the",
+        "with",
+        "pdf",
+        "book",
+        "books",
+        "guide",
+        "notes",
+        "handbook",
+        "manual",
+        "edition",
+    ]
+)
+
+
+def _tokens(value):
+    text = unicodedata.normalize("NFKC", str(value or "")).casefold()
+    return set(re.findall(r"[^\W_]+(?:\+\+|#)?", text)) - _STOP_WORDS
+
+
+@lru_cache(maxsize=4)
+def _category_index(paths):
+    """Map each term to matching folders, weighting rare and leaf terms more heavily."""
+    postings = defaultdict(list)
+    for path in paths:
+        leaf = _tokens(path.rsplit("/", 1)[-1])
+        for term in _tokens(path):
+            postings[term].append((path, 1 + 1 / math.sqrt(len(leaf)) if term in leaf else 1))
+    return {
+        term: [
+            (path, weight * (1 + math.log((len(paths) + 1) / (len(matches) + 1))))
+            for path, weight in matches
+        ]
+        for term, matches in postings.items()
+    }
+
+
+def _readable_stem(filename):
+    stem = unicodedata.normalize("NFC", Path(filename).stem)
+    if re.search(r"%[0-9A-Fa-f]{2}", stem):
+        with suppress(UnicodeDecodeError):
+            stem = unquote(stem, errors="strict")
+    cleaned = re.sub(r"[_@|~/]+|[-.]{2,}|[!$^={}\[\]\\]+", " ", stem)
+    return " ".join(cleaned.split()).strip(" .-_") or stem
 
 
 def saved_content_analysis_consent(payload) -> bool:
@@ -64,12 +119,17 @@ def sanitize_path_segment(value) -> str | None:
     """Return one safe folder or file name, or None when nothing usable remains."""
     if value is None:
         return None
-    cleaned = _ILLEGAL_NAME_CHARS.sub("_", str(value)).strip().rstrip(". ")
+    cleaned = unicodedata.normalize("NFKC", str(value))
+    cleaned = re.sub(r"[\u200b-\u200f\u202a-\u202e\u2060\ufeff]", "", cleaned)
+    cleaned = _ILLEGAL_NAME_CHARS.sub("_", cleaned).strip().rstrip(". ")
     if not cleaned or set(cleaned) <= {".", "_"}:
         return None
     if cleaned.split(".")[0].upper() in WINDOWS_RESERVED_NAMES:
         cleaned = f"_{cleaned}"
-    return cleaned[:_MAX_SEGMENT_LENGTH].rstrip(". ")
+    # Leave room for the extension, collision suffix and upload prefix on byte-limited systems.
+    return (
+        cleaned[:_MAX_SEGMENT_LENGTH].encode("utf-8")[:205].decode("utf-8", "ignore").rstrip(". ")
+    )
 
 
 def safe_category_path(category) -> Path:
@@ -151,6 +211,10 @@ class BatchPDFOrganizer:
 
         self.downloads_folder = Path(downloads_folder)
         self.ebooks_folder = Path(ebooks_folder)
+        downloads_resolved = self.downloads_folder.resolve()
+        ebooks_resolved = self.ebooks_folder.resolve()
+        if downloads_resolved == ebooks_resolved:
+            raise ValueError("downloads_folder and ebooks_folder must be different")
         self.dry_run = dry_run
         self.api_key = (api_key or "").strip()
         self.provider = (provider or "gemini").strip().lower()
@@ -170,16 +234,22 @@ class BatchPDFOrganizer:
             raise ValueError(f"Unsupported provider: {provider}")
         self.model_name = model_name or DEFAULT_MODELS[self.provider]
 
-        if self.require_api_key and not self.api_key:
+        if self.provider != "local" and self.require_api_key and not self.api_key:
             raise ValueError("API key required for the selected provider")
 
         self.client = None
-        if self.api_key:
+        if self.api_key and self.provider != "local":
             if self.provider == "gemini":
+                from google import genai
+
                 self.client = genai.Client(api_key=self.api_key)
             elif self.provider == "anthropic":
+                from anthropic import Anthropic
+
                 self.client = Anthropic(api_key=self.api_key)
             else:
+                from openai import OpenAI
+
                 self.client = OpenAI(
                     api_key=self.api_key,
                     base_url="https://api.deepseek.com",
@@ -215,41 +285,63 @@ class BatchPDFOrganizer:
     def __del__(self):
         self.cleanup()
 
-    def load_log(self):
-        self.log = {
-            "organized_files": [],
-            "category_map": {},
-            "last_run": None,
-        }
-        if not self.log_file.exists():
-            return
+    def _read_log(self, preserve_corrupt=True):
+        empty = {"organized_files": [], "category_map": {}, "last_run": None}
         try:
-            with open(self.log_file, encoding="utf-8") as handle:
+            with self.log_file.open(encoding="utf-8") as handle:
                 loaded = json.load(handle)
-            if not isinstance(loaded, dict):
-                raise ValueError("log root is not an object")
-        except (OSError, ValueError) as exc:
-            stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-            backup = self.log_file.with_name(f"{self.log_file.stem}.corrupt-{stamp}.json")
-            os.replace(self.log_file, backup)
-            self._emit(f"Organization log was unreadable ({exc}); preserved it as {backup.name}")
-            return
-        self.log.update(loaded)
-        self.log.setdefault("organized_files", [])
+            if not isinstance(loaded, dict) or not isinstance(
+                loaded.get("organized_files", []), list
+            ):
+                raise ValueError("expected a log with a list of organized files")
+        except FileNotFoundError:
+            return empty
+        except (UnicodeError, ValueError) as exc:
+            if preserve_corrupt:
+                stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+                backup = self.log_file.with_name(f"{self.log_file.stem}.corrupt-{stamp}.json")
+                os.replace(self.log_file, backup)
+                self._emit(f"Unreadable log preserved as {backup.name}: {exc}")
+            return empty
+        return {**empty, **loaded}
+
+    def load_log(self):
+        self.log = self._read_log(preserve_corrupt=not self.dry_run)
+        self._saved_entries = len(self.log["organized_files"])
+
+    @contextmanager
+    def _log_lock(self):
+        # The stable sibling stays in place across atomic replacements of the JSON log.
+        # Closing its descriptor releases the OS lock even if a process exits.
+        with self.log_file.with_suffix(".lock").open("a+b") as handle:
+            if os.name == "nt":
+                import msvcrt
+
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle, fcntl.LOCK_EX)
+            yield
 
     def save_log(self):
-        self.log["last_run"] = datetime.now().isoformat()
         self.log_file.parent.mkdir(parents=True, exist_ok=True)
-        handle = tempfile.NamedTemporaryFile(  # noqa: SIM115 - delete=False temp file, closed then os.replace()d below
-            "w", encoding="utf-8", dir=self.log_file.parent, suffix=".tmp", delete=False
-        )
-        try:
-            with handle:
-                json.dump(self.log, handle, indent=2, ensure_ascii=False)
-            os.replace(handle.name, self.log_file)
-        except BaseException:
-            Path(handle.name).unlink(missing_ok=True)
-            raise
+        with self._log_lock():
+            current = self._read_log()
+            current["organized_files"].extend(self.log["organized_files"][self._saved_entries :])
+            current["last_run"] = datetime.now().isoformat()
+            handle = tempfile.NamedTemporaryFile(  # noqa: SIM115 - close before replacement
+                "w", encoding="utf-8", dir=self.log_file.parent, suffix=".tmp", delete=False
+            )
+            try:
+                with handle:
+                    json.dump(current, handle, indent=2, ensure_ascii=False)
+                os.replace(handle.name, self.log_file)
+            finally:
+                Path(handle.name).unlink(missing_ok=True)
+            self.log = current
+            self._saved_entries = len(current["organized_files"])
 
     def analyze_existing_structure(self):
         self._emit("Analyzing existing ebooks folder structure...")
@@ -315,40 +407,56 @@ class BatchPDFOrganizer:
             return template_categories
         return self.analyze_existing_structure()
 
-    def get_pdf_info(self, pdf_path):
+    def get_pdf_info(self, pdf_path, filename=None):
         pdf_path = Path(pdf_path)
-
-        if self.use_content_analysis and self.content_analyzer:
-            data = self.content_analyzer.build_enhanced_prompt_data(pdf_path)
-            return {
-                "path": str(pdf_path),
-                "filename": pdf_path.name,
-                "stem": pdf_path.stem,
-                "title": data["metadata"].get("title") or pdf_path.stem,
-                "author": data["metadata"].get("author") or "",
-                "is_gibberish": data["is_gibberish"],
-                "text_content": data["text_content"][:1000] if data["has_content"] else "",
-                "has_content": data["has_content"],
-            }
-
-        try:
-            reader = PdfReader(pdf_path)
-            meta = reader.metadata
-            title = meta.title if meta and meta.title else pdf_path.stem
-            author = meta.author if meta and meta.author else ""
-        except Exception:
-            title = pdf_path.stem
-            author = ""
-
+        name = filename or pdf_path.name
+        stat = pdf_path.stat()
+        analyzer = self.content_analyzer or PDFContentAnalyzer()
+        unclear, _checks = analyzer.is_gibberish_filename(name)
+        if self.use_content_analysis and unclear:
+            data = analyzer.extract_text_content(pdf_path)
+            metadata, preview = data["metadata"], data["text_content"][:1000]
+        else:
+            # Stream just the cross-reference table and metadata. Supplying a Path to
+            # pypdf can copy the entire input into memory, even for metadata-only use.
+            try:
+                with pdf_path.open("rb") as handle:
+                    meta = PdfReader(handle).metadata
+                    metadata = {"title": meta.title, "author": meta.author} if meta else {}
+            except Exception:
+                metadata = {}
+            preview = ""
         return {
             "path": str(pdf_path),
-            "filename": pdf_path.name,
-            "stem": pdf_path.stem,
-            "title": title,
-            "author": author,
-            "is_gibberish": False,
-            "text_content": "",
-            "has_content": False,
+            "filename": name,
+            "stem": Path(name).stem,
+            "title": metadata.get("title") or Path(name).stem,
+            "author": metadata.get("author") or "",
+            "is_gibberish": unclear,
+            "text_content": preview,
+            "has_content": bool(preview),
+            "suggested_title": analyzer.suggested_title(name, metadata, preview)
+            if unclear
+            else None,
+            "source_size": stat.st_size,
+            "source_mtime_ns": stat.st_mtime_ns,
+        }
+
+    def make_sort_result(self, pdf_info, categorization):
+        """Use title evidence for opaque names and keep meaningful identifiers in readable ones."""
+        name = pdf_info["filename"]
+        title = pdf_info.get("suggested_title") or categorization.get("rename")
+        stem = _readable_stem(name)
+        if title and pdf_info.get("is_gibberish"):
+            stem = _readable_stem(safe_pdf_filename(title, name))
+        return {
+            "source": pdf_info["path"],
+            "filename": name,
+            "category": safe_category_path(categorization.get("category")).as_posix(),
+            "confidence": categorization.get("confidence", "low"),
+            "rename_to": stem if stem != Path(name).stem else None,
+            "source_size": pdf_info.get("source_size"),
+            "source_mtime_ns": pdf_info.get("source_mtime_ns"),
         }
 
     def build_category_text(self, categories):
@@ -368,6 +476,8 @@ class BatchPDFOrganizer:
         return "\n".join(lines)
 
     def batch_categorize_all(self, pdf_list, categories):
+        if self.provider == "local":
+            return self.simple_fallback_categorization(pdf_list, categories)
         if not self.client:
             raise RuntimeError(
                 "AI client not initialized. Provide an API key before organizing PDFs."
@@ -477,7 +587,8 @@ Return ONLY the JSON array."""  # noqa: E501 - prompt text kept verbatim
             raise RuntimeError("AI classification returned no usable results; no files moved.")
 
         categorizations = [
-            item for item in categorizations
+            item
+            for item in categorizations
             if isinstance(item, dict)
             and isinstance(item.get("category"), str)
             and item["category"].strip()
@@ -496,36 +607,46 @@ Return ONLY the JSON array."""  # noqa: E501 - prompt text kept verbatim
         self._emit(f"Received categorizations for {len(valid)} PDFs")
         return valid
 
-    def simple_fallback_categorization(self, pdf_list):
-        keywords = {
-            "python": "Computer & ICT/Programming/Python",
-            "java": "Computer & ICT/Programming/Java",
-            "javascript": "Computer & ICT/Programming/JavaScript",
-            "web": "Computer & ICT/Web Development",
-            "business": "Business/General",
-            "finance": "Business/Finance",
-            "accounting": "Business/Accounting",
-            "tax": "Business/Accounting/Tax",
-            "science": "Science/General",
-            "physics": "Science/Physics",
-            "math": "Science/Mathematics",
-            "biology": "Science/Biology",
-        }
-
+    def simple_fallback_categorization(self, pdf_list, categories=None):
+        """Classify by whole-token category matches, constrained to the template."""
+        postings = _category_index(tuple(sorted(categories or {})))
         results = []
         for index, pdf_info in enumerate(pdf_list, 1):
-            filename_lower = pdf_info["filename"].lower()
-            category = "Uncategorized"
-            for keyword, mapped in keywords.items():
-                if keyword in filename_lower:
-                    category = mapped
-                    break
+            title_terms = _tokens(pdf_info.get("title")) | _tokens(Path(pdf_info["filename"]).stem)
+            terms = title_terms | _tokens(pdf_info.get("text_content"))
+            scores = defaultdict(float)
+            for term in sorted(terms):
+                for path, weight in postings.get(term, ()):
+                    scores[path] += weight * (3 if term in title_terms else 1)
+            category = DEFAULT_CATEGORY
+            if scores:
+                best = max(scores.values())
+                leaders = [path for path, score in scores.items() if math.isclose(score, best)]
+                if len(leaders) == 1:
+                    category = leaders[0]
+                elif len({path.rsplit("/", 1)[-1].casefold() for path in leaders}) == 1:
+                    # Duplicate shelves for the same subject. Prefer the more populated shelf.
+                    category = min(
+                        leaders,
+                        key=lambda p: (-categories[p].get("count", 0), p.count("/"), len(p), p),
+                    )
+                else:
+                    # If the same evidence fits multiple branches, retain only shared ancestry.
+                    parts = zip(*(path.split("/") for path in leaders), strict=False)
+                    prefix = []
+                    for level in parts:
+                        if len(set(level)) != 1:
+                            break
+                        prefix.append(level[0])
+                    category = "/".join(prefix) or DEFAULT_CATEGORY
             results.append(
                 {
                     "number": index,
                     "category": category,
                     "confidence": "low",
-                    "rename": None,
+                    "rename": (
+                        pdf_info.get("suggested_title") if pdf_info.get("is_gibberish") else None
+                    ),
                 }
             )
 
@@ -534,15 +655,30 @@ Return ONLY the JSON array."""  # noqa: E501 - prompt text kept verbatim
 
     def find_pdfs(self):
         pdf_files = []
+        library_root = self.ebooks_folder.resolve()
         for root, _dirs, files in os.walk(self.downloads_folder):
+            root_path = Path(root)
+            resolved_root = root_path.resolve()
+            if resolved_root == library_root:
+                _dirs[:] = []
+                continue
             for file_name in files:
                 if file_name.lower().endswith(".pdf"):
                     pdf_files.append(Path(root) / file_name)
-        return pdf_files
+        return sorted(pdf_files)
 
     def move_pdf(self, result):
         """Move one PDF into the library; category and rename are untrusted AI output."""
         source = Path(result["source"])
+        if not source.is_file():
+            raise FileNotFoundError(f"Source PDF is no longer available: {source}")
+        expected_size = result.get("source_size")
+        expected_mtime = result.get("source_mtime_ns")
+        stat = source.stat()
+        if expected_size is not None and stat.st_size != expected_size:
+            raise RuntimeError(f"Source changed since review: {source.name}")
+        if expected_mtime is not None and stat.st_mtime_ns != expected_mtime:
+            raise RuntimeError(f"Source changed since review: {source.name}")
         library = self.ebooks_folder.resolve()
         category_path = library / safe_category_path(result.get("category"))
         filename = safe_pdf_filename(
@@ -553,17 +689,72 @@ Return ONLY the JSON array."""  # noqa: E501 - prompt text kept verbatim
         if not destination.resolve().is_relative_to(library):
             raise ValueError(f"Refusing to move outside the library: {destination}")
         category_path.mkdir(parents=True, exist_ok=True)
-        if destination.exists():
-            base = destination.stem
-            ext = destination.suffix
-            counter = 1
-            while destination.exists():
-                destination = category_path / f"{base}_{counter}{ext}"
+        # Reserve a name using the filesystem so independent desktop and watch processes
+        # cannot both select the same free destination.
+        counter = 0
+        while True:
+            try:
+                with destination.open("xb"):
+                    pass
+                break
+            except FileExistsError:
                 counter += 1
-
-        shutil.move(str(source), str(destination))
+                destination = category_path / f"{Path(filename).stem}_{counter}.pdf"
+        try:
+            try:
+                os.replace(source, destination)
+            except OSError as exc:
+                if exc.errno != errno.EXDEV:
+                    raise
+                shutil.copy2(source, destination)
+                source.unlink()
+        except OSError:
+            destination.unlink(missing_ok=True)
+            raise
         self._emit(f"Moved: {source.name} -> {destination}")
         return destination
+
+    def resolve_preview_names(self, results):
+        """Allocate stable preview names for existing files and duplicates in this batch."""
+        planned = set()
+        next_suffix = {}
+        for row in results:
+            name = safe_pdf_filename(row.get("rename_to") or row["filename"], row["filename"])
+            desired = self.ebooks_folder / safe_category_path(row["category"]) / name
+            candidate = desired
+            count = next_suffix.get(desired, 0)
+            while candidate in planned or os.path.lexists(candidate):
+                count += 1
+                candidate = desired.with_name(f"{desired.stem}_{count}.pdf")
+            next_suffix[desired] = count
+            planned.add(candidate)
+            if candidate.name != row["filename"]:
+                row["rename_to"] = candidate.name
+
+    def apply_results(self, results):
+        """Apply previously reviewed results without re-running classification."""
+        moved = 0
+        failed = []
+        for index, result in enumerate(results, 1):
+            self._progress(index, len(results), f"Moving {Path(result['source']).name}")
+            try:
+                destination = self.move_pdf(result)
+            except Exception as exc:
+                failed.append({**result, "error": str(exc)})
+                self._emit(f"Failed to move {Path(result['source']).name}: {exc}")
+                continue
+            self.log["organized_files"].append({**result, "destination": str(destination)})
+            moved += 1
+        if moved:
+            self.save_log()
+        self.summary = {
+            "total_files": len(results),
+            "processed": len(results),
+            "moved": moved,
+            "failed": failed,
+            "dry_run": False,
+        }
+        return {"moved": moved, "failed": failed}
 
     def organize_pdfs(self):
         self._emit(f"Scanning {self.downloads_folder} for PDFs...")
@@ -613,16 +804,9 @@ Return ONLY the JSON array."""  # noqa: E501 - prompt text kept verbatim
                 index,
                 {"category": "Uncategorized", "confidence": "low", "rename": None},
             )
-            results.append(
-                {
-                    "source": pdf_info["path"],
-                    "filename": pdf_info["filename"],
-                    "category": cat_result.get("category", "Uncategorized"),
-                    "confidence": cat_result.get("confidence", "low"),
-                    "rename_to": cat_result.get("rename"),
-                }
-            )
+            results.append(self.make_sort_result(pdf_info, cat_result))
 
+        self.resolve_preview_names(results)
         category_counts = defaultdict(int)
         for result in results:
             category_counts[result["category"]] += 1
@@ -633,400 +817,34 @@ Return ONLY the JSON array."""  # noqa: E501 - prompt text kept verbatim
         for category, count in sorted(category_counts.items()):
             self._emit(f"{category}: {count} file(s)")
 
-        moved_count = 0
-        failed = []
         if self.dry_run:
-            self._emit("Dry run enabled. No files were moved.")
+            for result in results:
+                name = safe_pdf_filename(
+                    result["rename_to"] or result["filename"], result["filename"]
+                )
+                self._emit(f"{result['source']} -> {result['category']}/{name}")
+            self._emit("Preview complete. No files were moved.")
+            self.summary = {
+                "total_files": total_files,
+                "processed": len(results),
+                "moved": 0,
+                "failed": [],
+                "dry_run": True,
+            }
         else:
-            self._emit("Moving files...")
-            try:
-                for index, result in enumerate(results, 1):
-                    self._progress(index, len(results), f"Moving {Path(result['source']).name}")
-                    try:
-                        destination = self.move_pdf(result)
-                    except Exception as exc:
-                        failed.append({**result, "error": str(exc)})
-                        self._emit(f"Failed to move {Path(result['source']).name}: {exc}")
-                        continue
-                    self.log["organized_files"].append({**result, "destination": str(destination)})
-                    moved_count += 1
-            finally:
-                if moved_count:
-                    self.save_log()
-            self._emit(f"Organized {moved_count} PDFs")
-            if failed:
-                self._emit(f"{len(failed)} PDF(s) could not be moved and were left in place")
-
-        self.summary = {
-            "total_files": total_files,
-            "processed": len(results),
-            "moved": moved_count,
-            "failed": failed,
-            "dry_run": self.dry_run,
-            "categories": dict(category_counts),
-        }
+            self.apply_results(results)
+            self._emit(f"Organized {self.summary['moved']} PDFs")
+        self.summary["categories"] = dict(category_counts)
         return results
 
 
 def launch_gui():
     import tkinter as tk
-    from tkinter import filedialog, messagebox, scrolledtext, ttk
 
-    from ui_theme import apply_ttk_theme, load_theme, save_theme, style_text_widget
-
-    settings_file = Path.home() / ".pdf_organizer_settings.json"
-
-    class OrganizerGUI:
-        def __init__(self, root):
-            self.root = root
-            self.root.title("PDF Organizer - Chwezi PDF Suite")
-            self.root.geometry("960x760")
-            self.root.minsize(840, 640)
-
-            self.downloads_path = tk.StringVar(value=str(Path.home() / "Downloads"))
-            self.ebooks_path = tk.StringVar()
-            self.api_key = tk.StringVar()
-            self.provider = tk.StringVar(value="deepseek")
-            self.category_template = tk.StringVar()
-            self.dry_run = tk.BooleanVar(value=True)
-            self.use_content_analysis = tk.BooleanVar(value=False)
-            self.status_text = tk.StringVar(value="Idle")
-            self.progress_value = tk.DoubleVar(value=0.0)
-            self.log_queue = Queue()
-            self.worker = None
-            self.theme_mode = load_theme()
-
-            self._load_settings()
-            self.palette = apply_ttk_theme(self.root, self.theme_mode)
-            self._build()
-            self.root.after(100, self._drain_queue)
-
-        def _build(self):
-            outer_pad = {"padx": 22, "pady": 10}
-            card_pad = {"padx": 0, "pady": 8}
-
-            main = ttk.Frame(self.root, padding=(22, 18), style="App.TFrame")
-            main.grid(row=0, column=0, sticky="nsew")
-            self.root.columnconfigure(0, weight=1)
-            self.root.rowconfigure(0, weight=1)
-            main.columnconfigure(0, weight=1)
-            main.rowconfigure(5, weight=1)
-
-            hero = ttk.Frame(main, padding=(18, 16), style="Card.TFrame")
-            hero.grid(row=0, column=0, sticky="ew", **card_pad)
-            hero.columnconfigure(0, weight=1)
-            ttk.Label(hero, text="PDF Organizer", style="Title.TLabel").grid(
-                row=0, column=0, sticky="w"
-            )
-            ttk.Label(
-                hero,
-                text=(
-                    "Sort a folder of PDFs in batches. Start with a dry run to inspect the "
-                    "proposed categories before any file is moved."
-                ),
-                style="Muted.TLabel",
-                wraplength=650,
-            ).grid(row=1, column=0, sticky="w", pady=(5, 0))
-            self.status_badge = ttk.Label(
-                hero, textvariable=self.status_text, style="Status.TLabel"
-            )
-            self.status_badge.grid(row=0, column=1, rowspan=2, sticky="e", padx=(18, 0))
-
-            files = ttk.LabelFrame(
-                main, text="Folders and category template", padding=14, style="Card.TLabelframe"
-            )
-            files.grid(row=1, column=0, sticky="ew", **card_pad)
-            files.columnconfigure(1, weight=1)
-
-            self._file_row(
-                files, 0, "Downloads folder:", self.downloads_path, self._browse_downloads
-            )
-            self._file_row(files, 1, "Ebooks folder:", self.ebooks_path, self._browse_ebooks)
-            self._file_row(
-                files, 2, "Category template:", self.category_template, self._browse_template
-            )
-
-            options = ttk.LabelFrame(
-                main, text="Categorization settings", padding=14, style="Card.TLabelframe"
-            )
-            options.grid(row=2, column=0, sticky="ew", **card_pad)
-            options.columnconfigure(1, weight=1)
-
-            ttk.Label(options, text="Provider:").grid(row=0, column=0, sticky="w")
-            provider_box = ttk.Combobox(
-                options,
-                textvariable=self.provider,
-                state="readonly",
-                values=("deepseek", "gemini", "anthropic"),
-                width=18,
-            )
-            provider_box.grid(row=0, column=1, sticky="w", padx=4, pady=2)
-
-            ttk.Label(options, text="API key:").grid(row=1, column=0, sticky="w")
-            self.api_entry = ttk.Entry(options, textvariable=self.api_key, show="*", width=52)
-            self.api_entry.grid(row=1, column=1, sticky="ew", padx=4, pady=2)
-            ttk.Button(options, text="Show/Hide", command=self._toggle_api_key).grid(
-                row=1, column=2, padx=4
-            )
-
-            ttk.Checkbutton(
-                options,
-                text="Dry run (preview only, do not move files)",
-                variable=self.dry_run,
-                command=self._sync_run_button,
-            ).grid(row=2, column=0, columnspan=3, sticky="w", pady=2)
-            ttk.Checkbutton(
-                options,
-                text="Send text previews of unclear files to the AI provider (better renaming)",
-                variable=self.use_content_analysis,
-            ).grid(row=3, column=0, columnspan=3, sticky="w", pady=2)
-
-            actions = ttk.Frame(main, style="App.TFrame")
-            actions.grid(row=3, column=0, sticky="ew", pady=(12, 6))
-            self.run_button = ttk.Button(
-                actions, text="Start dry run", command=self._run, style="Primary.TButton"
-            )
-            self.run_button.pack(side="left")
-            ttk.Button(actions, text="Save settings", command=self._save_settings).pack(
-                side="left", padx=(8, 0)
-            )
-            ttk.Button(actions, text="View organization log", command=self._view_log).pack(
-                side="left", padx=(8, 0)
-            )
-            self.theme_button = ttk.Button(actions, command=self._toggle_theme)
-            self.theme_button.pack(side="right")
-            self._sync_run_button()
-            self._sync_theme_button()
-
-            progress_frame = ttk.Frame(main, style="App.TFrame")
-            progress_frame.grid(row=4, column=0, sticky="ew", **outer_pad)
-            progress_frame.columnconfigure(0, weight=1)
-            ttk.Label(progress_frame, text="Progress", style="Subtitle.TLabel").grid(
-                row=0, column=0, sticky="w"
-            )
-            self.progress = ttk.Progressbar(
-                progress_frame, maximum=100, variable=self.progress_value
-            )
-            self.progress.grid(row=1, column=0, sticky="ew", pady=(5, 0))
-
-            log_frame = ttk.LabelFrame(main, text="Activity", padding=14, style="Card.TLabelframe")
-            log_frame.grid(row=5, column=0, sticky="nsew", **card_pad)
-            log_frame.columnconfigure(0, weight=1)
-            log_frame.rowconfigure(0, weight=1)
-            self.log_text = scrolledtext.ScrolledText(
-                log_frame, height=18, font=("Cascadia Mono", 9)
-            )
-            self.log_text.grid(row=0, column=0, sticky="nsew")
-            style_text_widget(self.log_text, self.palette)
-
-        def _file_row(self, parent, row, label, variable, command):
-            ttk.Label(parent, text=label, style="Card.TLabel").grid(
-                row=row, column=0, sticky="w", pady=4
-            )
-            ttk.Entry(parent, textvariable=variable).grid(
-                row=row, column=1, sticky="ew", padx=10, pady=4
-            )
-            ttk.Button(parent, text="Browse", command=command).grid(row=row, column=2, pady=4)
-
-        def _browse_downloads(self):
-            folder = filedialog.askdirectory(title="Select Downloads Folder")
-            if folder:
-                self.downloads_path.set(folder)
-
-        def _browse_ebooks(self):
-            folder = filedialog.askdirectory(title="Select Ebooks Folder")
-            if folder:
-                self.ebooks_path.set(folder)
-
-        def _browse_template(self):
-            path = filedialog.askopenfilename(
-                title="Select Category Template",
-                filetypes=[("JSON files", "*.json"), ("All files", "*.*")],
-            )
-            if path:
-                self.category_template.set(path)
-
-        def _toggle_api_key(self):
-            show = self.api_entry.cget("show")
-            self.api_entry.configure(show="" if show == "*" else "*")
-
-        def _save_settings(self, notify=True):
-            payload = {
-                "downloads_path": self.downloads_path.get(),
-                "ebooks_path": self.ebooks_path.get(),
-                "provider": self.provider.get(),
-                "api_key": self.api_key.get().strip(),
-                "category_template": self.category_template.get(),
-                "use_content_analysis": self.use_content_analysis.get(),
-                "consent_version": CONSENT_VERSION,
-                "dry_run": self.dry_run.get(),
-            }
-            try:
-                with open(settings_file, "w", encoding="utf-8") as handle:
-                    json.dump(payload, handle, indent=2)
-            except OSError:
-                messagebox.showwarning(
-                    "Settings not saved",
-                    "Could not save organizer settings. Your API key will not be remembered.",
-                )
-                return
-            if notify:
-                messagebox.showinfo("Saved", "Organizer settings saved.")
-
-        def _load_settings(self):
-            if not settings_file.exists():
-                return
-            try:
-                with open(settings_file, encoding="utf-8") as handle:
-                    payload = json.load(handle)
-                self.downloads_path.set(payload.get("downloads_path", self.downloads_path.get()))
-                self.ebooks_path.set(payload.get("ebooks_path", ""))
-                self.provider.set(payload.get("provider", self.provider.get()))
-                self.api_key.set(payload.get("api_key", ""))
-                self.category_template.set(payload.get("category_template", ""))
-                self.use_content_analysis.set(saved_content_analysis_consent(payload))
-                self.dry_run.set(payload.get("dry_run", True))
-            except (OSError, ValueError, AttributeError, tk.TclError) as exc:
-                self.log_queue.put(
-                    ("log", f"Saved settings could not be loaded ({exc}); using defaults.")
-                )
-
-        def _view_log(self):
-            log_file = Path(self.ebooks_path.get().strip()) / "organization_log.json"
-            if not log_file.exists():
-                messagebox.showinfo("No Log", "No organization log found yet.")
-                return
-
-            window = tk.Toplevel(self.root)
-            window.title("Organization Log")
-            window.geometry("700x480")
-            apply_ttk_theme(window, self.theme_mode)
-            text = scrolledtext.ScrolledText(window, font=("Consolas", 9))
-            text.pack(fill="both", expand=True, padx=8, pady=8)
-            style_text_widget(text, self.palette)
-            with open(log_file, encoding="utf-8") as handle:
-                text.insert("1.0", json.dumps(json.load(handle), indent=2, ensure_ascii=False))
-            text.configure(state="disabled")
-
-        def _append_log(self, message):
-            self.log_text.insert("end", message + "\n")
-            self.log_text.see("end")
-
-        def _set_status(self, value):
-            self.status_text.set(value)
-
-        def _sync_run_button(self):
-            self.run_button.configure(
-                text="Preview organization" if self.dry_run.get() else "Organize PDFs"
-            )
-
-        def _sync_theme_button(self):
-            next_theme = "light" if self.theme_mode == "dark" else "dark"
-            self.theme_button.configure(text=f"Use {next_theme} theme")
-
-        def _toggle_theme(self):
-            self.theme_mode = "light" if self.theme_mode == "dark" else "dark"
-            self.palette = apply_ttk_theme(self.root, self.theme_mode)
-            style_text_widget(self.log_text, self.palette)
-            save_theme(self.theme_mode)
-            self._sync_theme_button()
-
-        def _set_progress(self, current, total, message):
-            percent = 0 if total <= 0 else (current / total) * 100
-            self.progress_value.set(percent)
-            self.status_text.set(message)
-
-        def _run(self):
-            downloads = self.downloads_path.get().strip()
-            ebooks = self.ebooks_path.get().strip()
-            api_key = self.api_key.get().strip()
-
-            if not downloads:
-                messagebox.showerror("Missing", "Please select the Downloads folder.")
-                return
-            if not Path(downloads).is_dir():
-                messagebox.showerror(
-                    "Folder not found", "The selected Downloads folder does not exist."
-                )
-                return
-            if not ebooks:
-                messagebox.showerror("Missing", "Please select the Ebooks folder.")
-                return
-            if not api_key:
-                messagebox.showerror("Missing", "Please enter an API key.")
-                return
-
-            Path(ebooks).mkdir(parents=True, exist_ok=True)
-            self._save_settings(notify=False)
-
-            self.log_text.delete("1.0", "end")
-            self.progress_value.set(0)
-            self._set_status("Starting...")
-            self.run_button.configure(state="disabled")
-
-            self.worker = threading.Thread(
-                target=self._run_worker,
-                args=(downloads, ebooks, api_key),
-                daemon=True,
-            )
-            self.worker.start()
-
-        def _run_worker(self, downloads, ebooks, api_key):
-            def log_callback(message):
-                self.log_queue.put(("log", message))
-
-            def progress_callback(current, total, message):
-                self.log_queue.put(("progress", (current, total, message)))
-
-            try:
-                with BatchPDFOrganizer(
-                    downloads_folder=downloads,
-                    ebooks_folder=ebooks,
-                    api_key=api_key,
-                    provider=self.provider.get(),
-                    dry_run=self.dry_run.get(),
-                    category_template=self.category_template.get().strip() or None,
-                    use_content_analysis=self.use_content_analysis.get(),
-                    logger=log_callback,
-                    progress_callback=progress_callback,
-                ) as organizer:
-                    results = organizer.organize_pdfs()
-                    summary = organizer.summary
-
-                if summary.get("dry_run"):
-                    log_callback(f"Dry run complete. Reviewed {summary.get('processed', 0)} PDFs.")
-                else:
-                    log_callback(f"Complete. Organized {summary.get('moved', 0)} PDFs.")
-                failed = summary.get("failed", [])
-                self.log_queue.put(
-                    ("status", f"Done with {len(failed)} failure(s)" if failed else "Done")
-                )
-                self.log_queue.put(("done", results))
-            except Exception as exc:
-                self.log_queue.put(("log", f"ERROR: {exc}"))
-                self.log_queue.put(("status", "Failed"))
-
-        def _drain_queue(self):
-            try:
-                while True:
-                    kind, payload = self.log_queue.get_nowait()
-                    if kind == "log":
-                        self._append_log(payload)
-                    elif kind == "progress":
-                        self._set_progress(*payload)
-                    elif kind == "status":
-                        self._set_status(payload)
-                        if payload in {"Done", "Failed"}:
-                            self.run_button.configure(state="normal")
-                    elif kind == "done":
-                        self.progress_value.set(100)
-            except Empty:
-                pass
-            finally:
-                self.root.after(100, self._drain_queue)
+    from organizer_gui import OrganizerApp
 
     root = tk.Tk()
-    OrganizerGUI(root)
+    OrganizerApp(root, BatchPDFOrganizer)
     root.mainloop()
 
 
@@ -1054,7 +872,7 @@ def build_arg_parser():
     )
     parser.add_argument("--ebooks", help="Ebooks folder destination")
     parser.add_argument(
-        "--provider", choices=["gemini", "anthropic", "deepseek"], default="deepseek"
+        "--provider", choices=["gemini", "anthropic", "deepseek", "local"], default="deepseek"
     )
     parser.add_argument("--api-key", help="API key for the selected provider")
     parser.add_argument("--dry-run", action="store_true", help="Preview only; do not move files")
@@ -1079,7 +897,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if not args.ebooks:
         parser.error("--ebooks is required in CLI mode")
-    if not args.api_key:
+    if args.provider != "local" and not args.api_key:
         parser.error("--api-key is required in CLI mode")
     return run_cli(args)
 

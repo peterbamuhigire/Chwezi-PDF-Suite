@@ -4,7 +4,11 @@ PDF Content Analyzer - Enhanced text extraction for better categorization
 Handles PDFs with gibberish filenames by reading actual content
 """
 
+import re
+import unicodedata
+from contextlib import suppress
 from pathlib import Path
+from urllib.parse import unquote
 
 from pypdf import PdfReader
 
@@ -23,7 +27,7 @@ class PDFContentAnalyzer:
         self.max_pages = max_pages
         self.max_chars = max_chars
 
-    def extract_text_content(self, pdf_path):
+    def extract_text_content(self, pdf_path, read_text=True):
         """
         Extract text from first few pages of PDF
 
@@ -31,46 +35,47 @@ class PDFContentAnalyzer:
             dict with extracted text and metadata
         """
         try:
-            reader = PdfReader(pdf_path)
+            with Path(pdf_path).open("rb") as stream:
+                reader = PdfReader(stream)
 
-            # Get metadata
-            meta = reader.metadata
-            metadata = {
-                'title': meta.title if meta and meta.title else None,
-                'author': meta.author if meta and meta.author else None,
-                'subject': meta.subject if meta and meta.subject else None,
-                'creator': meta.creator if meta and meta.creator else None,
-            }
+                # Get metadata
+                meta = reader.metadata
+                metadata = {
+                    'title': meta.title if meta and meta.title else None,
+                    'author': meta.author if meta and meta.author else None,
+                    'subject': meta.subject if meta and meta.subject else None,
+                    'creator': meta.creator if meta and meta.creator else None,
+                }
 
-            # Extract text from first few pages
-            extracted_text = []
-            pages_to_read = min(self.max_pages, len(reader.pages))
+                # Extract text from first few pages
+                extracted_text = []
+                pages_to_read = min(self.max_pages, len(reader.pages)) if read_text else 0
 
-            for i in range(pages_to_read):
-                try:
-                    page = reader.pages[i]
-                    text = page.extract_text()
-                    if text:
-                        extracted_text.append(text)
-                except Exception:  # noqa: S112  (skip pages that fail to extract)
-                    continue
+                for i in range(pages_to_read):
+                    try:
+                        page = reader.pages[i]
+                        text = page.extract_text()
+                        if text:
+                            extracted_text.append(text)
+                    except Exception:  # noqa: S112  (skip pages that fail to extract)
+                        continue
 
-            # Combine and limit text
-            full_text = "\n".join(extracted_text)
-            if len(full_text) > self.max_chars:
-                full_text = full_text[:self.max_chars] + "..."
+                # Combine and limit text
+                full_text = "\n".join(extracted_text)
+                if len(full_text) > self.max_chars:
+                    full_text = full_text[:self.max_chars] + "..."
 
-            # Clean up text (remove excessive whitespace)
-            lines = [line.strip() for line in full_text.split('\n') if line.strip()]
-            clean_text = "\n".join(lines)
+                # Clean up text (remove excessive whitespace)
+                lines = [line.strip() for line in full_text.split('\n') if line.strip()]
+                clean_text = "\n".join(lines)
 
-            return {
-                'metadata': metadata,
-                'text_content': clean_text,
-                'has_content': bool(clean_text),
-                'page_count': len(reader.pages),
-                'pages_analyzed': pages_to_read
-            }
+                return {
+                    'metadata': metadata,
+                    'text_content': clean_text,
+                    'has_content': bool(clean_text),
+                    'page_count': len(reader.pages),
+                    'pages_analyzed': pages_to_read
+                }
 
         except Exception as e:
             return {
@@ -92,7 +97,10 @@ class PDFContentAnalyzer:
         - aB3xY9Zq2.pdf
         - temp_file_12345.pdf
         """
-        original_stem = Path(filename).stem
+        raw_stem = Path(filename).stem
+        with suppress(UnicodeDecodeError):
+            raw_stem = unquote(raw_stem, errors="strict")
+        original_stem = unicodedata.normalize("NFKC", raw_stem).strip()
         stem = original_stem.lower()
 
         # Check various gibberish patterns
@@ -108,7 +116,61 @@ class PDFContentAnalyzer:
         # If 2 or more checks pass, consider it gibberish
         gibberish_score = sum(checks.values())
 
-        return gibberish_score >= 2, checks
+        generated = re.fullmatch(
+            r"(?:[0-9a-f]{16,}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|"
+            r"(?:scan|img|dsc|download|untitled|document|file|temp)(?:[ _.-]*[0-9]+)*)",
+            stem,
+        )
+        # The Latin-vowel heuristic does not describe non-Latin words or short acronyms.
+        mixed_id = re.fullmatch(r"[A-Z]{5,}[0-9]{4,}", original_stem)
+        heuristic = original_stem.isascii() and len(stem) >= 5 and gibberish_score >= 2
+        symbols_only = not any(char.isalnum() for char in stem)
+        return bool(generated or mixed_id or heuristic or stem.isdecimal() or symbols_only), checks
+
+    @staticmethod
+    def _clean_candidate(value):
+        """Return a portable, human-readable title candidate or ``None``."""
+        if not isinstance(value, str):
+            return None
+        value = unicodedata.normalize("NFKC", value)
+        value = re.sub(r"[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060\ufeff]", " ", value)
+        value = re.sub(r"\s+", " ", value).strip(" .-_\t")
+        if not value or len(value) < 3:
+            return None
+        return value[:150].rstrip(" .")
+
+    def suggested_title(self, filename, metadata, text_content=""):
+        """Select a conservative local rename candidate.
+
+        Metadata is preferred; otherwise use a short, non-generic first text line.
+        This is deliberately a suggestion only and never overrides a descriptive name.
+        """
+        is_gibberish, _ = self.is_gibberish_filename(filename)
+        if not is_gibberish:
+            return None
+        generic = re.compile(
+            r"^(?:untitled|document|scan|microsoft word|title|page|contents|abstract|introduction)"
+            r"(?:[ ._-]*[0-9]*)*$", re.I
+        )
+        boilerplate = re.compile(
+            r"^(?:©|copyright\b|all rights reserved\b|published by\b|printed (?:in|by)\b|"
+            r"isbn(?:[- :]|$)|https?://|www\.|page \d+\b)", re.I
+        )
+        candidate = self._clean_candidate((metadata or {}).get("title"))
+        if (candidate and not generic.match(candidate) and not boilerplate.match(candidate)
+                and not self.is_gibberish_filename(candidate + ".pdf")[0]
+                and any(char.isalpha() for char in candidate)):
+            return candidate
+        for line in str(text_content or "").splitlines():
+            candidate = self._clean_candidate(line)
+            if (
+                candidate
+                and len(line.strip()) <= 120 and not generic.match(candidate)
+                and not boilerplate.match(candidate)
+                and sum(c.isalpha() for c in candidate) >= 5
+            ):
+                return candidate
+        return None
 
     def _has_random_case_pattern(self, text):
         """Check if text has random-looking case mixing"""
@@ -128,7 +190,7 @@ class PDFContentAnalyzer:
         # If more than 3 transitions in a short string, likely random
         return transitions > 3
 
-    def build_enhanced_prompt_data(self, pdf_path):
+    def build_enhanced_prompt_data(self, pdf_path, filename=None):
         """
         Build comprehensive data for AI prompt
 
@@ -138,17 +200,21 @@ class PDFContentAnalyzer:
         - text_content (from first pages)
         - is_gibberish flag
         """
-        filename = pdf_path.name
-        stem = pdf_path.stem
+        filename = filename or pdf_path.name
+        stem = Path(filename).stem
 
         # Check if filename is gibberish
         is_gibberish, gibberish_checks = self.is_gibberish_filename(filename)
 
         # Extract content
-        content_data = self.extract_text_content(pdf_path)
+        content_data = self.extract_text_content(pdf_path, read_text=is_gibberish)
 
         # Build readable name from filename
         readable_name = stem.replace('_', ' ').replace('-', ' ')
+
+        suggested_title = self.suggested_title(
+            filename, content_data['metadata'], content_data['text_content']
+        )
 
         return {
             'filename': filename,
@@ -160,6 +226,7 @@ class PDFContentAnalyzer:
             'text_content': content_data['text_content'],
             'has_content': content_data['has_content'],
             'page_count': content_data.get('page_count', 0),
+            'suggested_title': suggested_title,
             'path': str(pdf_path)
         }
 

@@ -87,5 +87,18 @@
   "max_gate_failures": 3,
   "recovery_policy": "local-only",
   "verification_replay_safe": true,
-  "max_recovery_attempts": 2
+  "max_recovery_attempts": 2,
+  "model_assignment": {
+    "rule": "alternate",
+    "arms": {
+      "A": [
+        "--model",
+        "opus"
+      ],
+      "B": [
+        "--model",
+        "sonnet"
+      ]
+    }
+  }
 }

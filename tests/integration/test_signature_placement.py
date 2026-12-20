@@ -1,7 +1,9 @@
 """Check rendered placement, page selection and safe handling of empty selections."""
 
 from contextlib import closing
+from multiprocessing import get_context
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from PIL import Image, ImageChops
@@ -100,14 +102,33 @@ def test_zero_margins_touch_selected_corner(mark):
     assert signer._calculate_position(595, 842, 100, 35) == (495, 807)
 
 
-def test_desktop_selection_and_full_sheet_controls(mark, monkeypatch):
-    tk = pytest.importorskip("tkinter")
+def test_desktop_selection_and_full_sheet_controls(mark):
+    # The launcher runs each Tk application in its own process. A second Tk
+    # interpreter in the organiser tests can inherit native window state on macOS.
+    pytest.importorskip("tkinter")
+    process = get_context("spawn").Process(target=_exercise_signer, args=(mark,))
+    process.start()
+    process.join(timeout=30)
+    if process.is_alive():
+        process.terminate()
+        process.join(timeout=5)
+        pytest.fail("Signer controls did not respond within 30 seconds")
+    if process.exitcode == 77:
+        pytest.skip("No display available for Tk")
+    assert process.exitcode == 0
+
+
+def _exercise_signer(mark):
+    import tkinter as tk
+
     from signature_gui import SignatureApp
 
     try:
         root = tk.Tk()
     except tk.TclError as exc:
-        pytest.skip(f"Tk display unavailable: {exc}")
+        if "display" in str(exc).lower():
+            raise SystemExit(77) from exc
+        raise
     root.withdraw()
     try:
         app = SignatureApp(root, PDFSignature)
@@ -115,10 +136,10 @@ def test_desktop_selection_and_full_sheet_controls(mark, monkeypatch):
         app.range_var.set("3,5-7")
         assert app.pages_var.get() == "Sign only"
         app.range_var.set("")
-        errors = []
-        monkeypatch.setattr("signature_gui.messagebox.showerror", lambda _, msg: errors.append(msg))
-        app._sign()
-        assert errors and "page" in errors[0]
+        with patch("signature_gui.messagebox.showerror") as error:
+            app._sign()
+            error.assert_called_once()
+            assert "page" in error.call_args.args[1]
         app.range_var.set("2")
         app.pages_var.set("last")
         app._on_pages_change()

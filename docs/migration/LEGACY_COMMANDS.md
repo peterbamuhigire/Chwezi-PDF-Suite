@@ -1,6 +1,11 @@
 # Legacy Command Migration
 
-| Legacy script | New command | Compatibility status | Planned removal |
+The packaged CLI currently exposes `version`, `capabilities` and single-file
+`convert`. Other replacements in this table are planned. Use the scripts in
+the first column today. For signing, run `python pdf_signature.py` or see the
+[signer command reference](../guides/SIGNATURE_GUIDE.md#command-reference).
+
+| Current script | Target command | Compatibility status | Planned removal |
 |---|---|---|---|
 | `documents_to_markdown.py` | `chwezi convert FILE --to markdown` | unified transitional GUI/CLI | after desktop and batch parity |
 | `organize_batch.py` | `chwezi organise PATH` | retained; migration not implemented | after P1 parity |

@@ -1,169 +1,154 @@
 # Chwezi PDF Suite
 
-Chwezi PDF Suite is becoming a privacy-first, offline-capable document-processing
-platform for desktop users, command-line automation, local web workflows, and Python
-integrations. The project is in an early transformation release: its tested foundation and
-legacy Markdown converters are available, while the broader PDF, OCR, workflow, desktop, and
-web capabilities remain roadmap work.
+Organise a folder of PDFs, place a PNG signature on selected pages, or turn documents
+into Markdown. All three tasks can run on your computer without an API key.
 
-## What works in this alpha
+| I want to… | Open from the desktop launcher | What happens to my files? |
+| --- | --- | --- |
+| [Sort and rename PDFs](docs/guides/SMART_RENAMING_GUIDE.md) | **Organize PDFs** | Review proposed names and folders before moving the selected originals. |
+| [Sign a document or folder](docs/guides/SIGNATURE_GUIDE.md) | **Sign PDFs** | Save a separate PDF with a visible image on the pages you choose. |
+| [Extract text and headings](docs/guides/DOCUMENTS_TO_MARKDOWN_GUIDE.md) | **Convert to Markdown** | Write `.md` files from PDF, EPUB, DOCX, DOC or PPTX files. |
 
-- A typed `chwezi_docs` Python package and `DocumentSuite` facade
-- A `chwezi` CLI with `version`, `capabilities`, and single-file `convert` commands
-- Non-destructive output collision policies and staged output promotion
-- Capability-aware PDF, DOCX, PPTX, EPUB, and legacy DOC to Markdown routes
-- Desktop and local web workflows for visual PDF signing, offline sorting and editable destination names
+## Run the desktop suite
 
-The conversion routes extract text and structure. They do not promise pixel-perfect layout,
-OCR, image preservation, or cryptographic signing. Run `chwezi capabilities` to see which
-routes are actually available on the current machine.
+Use a source checkout with Python 3.11 or later and Tk. The examples below use a
+virtual environment so the suite has its own dependencies.
 
-## Install for development
-
-Python 3.11 or later is required. Python 3.12 is the primary development version.
-
-```bash
+```sh
 git clone https://github.com/peterbamuhigire/Chwezi-PDF-Suite.git
 cd Chwezi-PDF-Suite
-python -m pip install -e ".[dev,extract]"
+python -m venv .venv
 ```
 
-For all desktop, local web, signing and sorting workflows, use
-`uv sync --locked --extra suite --extra test` and run commands with that environment's Python. The comparative benchmarks
-use the same suite dependencies for both revisions.
+Activate it with `.\.venv\Scripts\Activate.ps1` in PowerShell or
+`source .venv/bin/activate` on macOS and Linux. Then run the following from the project folder.
 
-Dependencies are never installed silently at application runtime. Optional features report
-the missing capability and an explicit installation command.
-
-## Quick start
-
-### Desktop launcher
-
-From the repository root, open the document-tool launcher with:
-
-```bash
+```sh
+python -m pip install -e ".[suite]"
 python index-app.py
 ```
 
-Choose **Organize PDFs**, **Sign PDFs** or **Convert to Markdown**. Each opens in its own
-window. The launcher and tools share a light or dark appearance preference.
+Each tool opens in its own window. For a smaller install, the locked environment or
+help with Tk and legacy Word files, see [Installation](INSTALLATION.md).
 
-For a local sort, choose a source folder and destination library, then select **Preview files**.
-Review each original name, proposed name and folder. Double-click a row or press F2 to edit its
-filename. Use **Edit folder** or F3 to change the category. Select the rows to file and choose **Move selected**. New desktop profiles use local
-rules. Provider-assisted categorization is available in Settings.
-[Sorting and filename examples](docs/guides/SMART_RENAMING_GUIDE.md).
+## Sign only the pages you choose
 
-To preview from a terminal or open the converter directly:
+Open **Sign PDFs** or run `python pdf_signature.py`. Under **Files**, choose your
+signature PNG, the PDF and a destination. Under **Placement**, type directly into
+**Sign only** or choose a preset such as **last**. Page numbers start at 1.
 
-```bash
+| Sign only | Skip pages | Pages that receive the image |
+| --- | --- | --- |
+| `3` | Empty | 3 |
+| `2-5` | `4` | 2, 3 and 5 |
+| `1,4,7-9` | `8` | 1, 4, 7 and 9 |
+
+Click or drag on the A4 preview to position the signature. Select **Landscape preview**
+for a wider sheet. For precise placement, choose a corner and adjust the two margins
+in inches. You can go all the way to an edge. The sliders account for the size and
+rotation of the image.
+
+Select **Sign selected PDF files** and check **Activity**. The preview shows a reference
+sheet. Open the signed copy to check alignment with the actual text. This tool adds a
+visible stamp and provides no certificate-based identity verification.
+
+The same selection works from the terminal. This example writes `agreement_signed.pdf`
+with the image 3 inches from the left and 5 inches from the bottom.
+
+```sh
+python pdf_signature.py --signature mark.png --input agreement.pdf --pages "1,4,7-9" --skip-pages 8 --x-offset 3 --y-offset 5
+```
+
+[More placement examples, batch output and troubleshooting](docs/guides/SIGNATURE_GUIDE.md)
+
+## Review a folder before moving files
+
+Choose **Organize PDFs**, select the source folder and library, then choose **Preview files**.
+Edit a name with **F2** or a folder with **F3**. Select the rows you want and choose
+**Move selected**. A file that changed after preview needs a fresh review.
+
+To preview a folder from the terminal, use two different directories. Keep `--dry-run`
+until you are ready to move files.
+
+```sh
 python organize_batch.py --provider local --downloads incoming --ebooks library --dry-run
-python documents_to_markdown.py --gui
 ```
 
-### Windows executable suite
+For ongoing imports, [watch mode](docs/guides/WATCH_MODE_README.md) automatically moves
+new PDFs while the watcher is running. Use the desktop tool when you want to review each move.
 
-The repository contains a locked, manifest-driven PyInstaller workflow that builds the launcher
-and its three tools into one distributable folder. Install `uv`, then run:
+## Convert a document or a whole folder
 
-```powershell
-uv sync --locked --extra suite --extra test --group desktop-build
-python C:\wamp64\www\chwezi-dev-engine\skills\languages\python-modern-standards\scripts\desktop_suite_packager.py doctor --config packaging\desktop-suite.toml
-python C:\wamp64\www\chwezi-dev-engine\skills\languages\python-modern-standards\scripts\desktop_suite_packager.py generate --config packaging\desktop-suite.toml
-.\scripts\build-desktop-suite.ps1 -UnsignedDevelopmentBuild -SkipInstaller
-```
+The packaged `chwezi` command reports which converters are available and converts
+one document at a time. By default it picks a free output name such as `report_1.md`
+if `report.md` already exists.
 
-The development command creates `release/chwezi-pdf-suite-0.2.0-windows-x64.zip` and a
-machine-readable evidence file. Do not publish that unsigned artifact. Public releases require a
-repository licence, Authenticode configuration, and Inno Setup. See the
-[desktop distribution guide](docs/guides/DESKTOP_DISTRIBUTION.md) for the full workflow and for
-instructions on reusing the automation in another Python tools project.
-
-### Command line
-
-```bash
+```sh
 chwezi version
 chwezi capabilities
-chwezi convert report.pdf --to markdown --output-dir output
+chwezi convert report.pdf --to markdown --output-dir notes
 ```
+
+For a mixed directory, use the desktop converter or the following command. It walks
+subfolders and keeps their relative paths. A rerun can replace earlier Markdown files
+in the destination.
+
+```sh
+python documents_to_markdown.py --input documents --output-dir notes
+```
+
+The converter extracts text and structure. Image-only scans need OCR first. Legacy
+`.doc` files require an external Word conversion backend.
+
+### Use the Python API
 
 ```python
 from pathlib import Path
-
 from chwezi_docs import DocumentSuite
 
-suite = DocumentSuite()
-result = suite.convert(
+result = DocumentSuite().convert(
     source=Path("report.docx"),
     target_format="markdown",
-    output_dir=Path("output"),
+    output_dir=Path("notes"),
 )
 print(result.output_files)
 ```
 
-Existing outputs are renamed by default (`report_1.md`, for example). Use the typed overwrite
-policy or CLI `--policy` option only when a different collision policy is intentional.
+## Work in a browser
 
-## Measuring the workflow changes
+Run `python web_interface.py` and open [the local interface](http://127.0.0.1:5000).
+You can organise PDFs or sign and download copies. The browser works with uploaded
+copies, so filing one leaves the original in its source folder. Keep the server on
+this computer. It has no user login. [Browser guide and local API](docs/guides/WEB_INTERFACE_GUIDE.md)
 
-The [December workflow audit](docs/audits/2026-12-01-document-workflows.md) connects each change
-to its regression checks and before/after measurements. Reproduce signing and Markdown extraction
-with the [document benchmark](scripts/benchmark_document_workflows.py). Reproduce sorting and naming
-with the [sorting benchmark](scripts/benchmark_sorting.py) and its [labelled synthetic cases](docs/research/sorting-fixtures.json).
+## Privacy and file handling
 
-For an operator study, use the [paired evaluation protocol](docs/research/WORKFLOW_EVALUATION.md)
-and make a private copy of the [observation template](docs/research/workflow-observations.csv).
-The template contains column names only. The suite runs without collecting participant telemetry.
+- **Local rules** keep classification on this computer. New desktop and web profiles
+  start in local mode. Specify `--provider local` for terminal sorting and watch mode.
+- Choosing a hosted classifier sends filenames, document title and author metadata,
+  and category choices to that provider. Enabling content analysis can also send
+  opening text from documents with unclear filenames.
+- Keep signature images, source documents and logs private. Check the output path
+  before repeating a signing or conversion run. [Report a security issue](SECURITY.md)
 
-## Engineering status
+## Development and distribution
 
-The repository transformation began with an evidence-backed baseline rather than a wholesale
-rewrite:
+The package is in alpha. The `chwezi` command supports `version`, `capabilities` and
+`convert`. Use the source scripts above for signing, sorting, watching and the local
+web interface. [Command migration status](docs/migration/LEGACY_COMMANDS.md)
 
-- [Initial transformation report](docs/planning/INITIAL_TRANSFORMATION_REPORT.md)
-- [Current-state audit](docs/architecture/CURRENT_STATE_AUDIT.md)
-- [Target architecture](docs/architecture/TARGET_ARCHITECTURE.md)
-- [Implementation roadmap](docs/planning/IMPLEMENTATION_ROADMAP.md)
-- [Feature gap analysis](docs/planning/FEATURE_GAP_ANALYSIS.md)
-- [Risk register](docs/planning/RISK_REGISTER.md)
-- [Security threat model](docs/security/THREAT_MODEL.md)
-- [Legacy command migration](docs/migration/LEGACY_COMMANDS.md)
-
-Proposed architectural decisions are recorded under
-[`docs/architecture/decisions`](docs/architecture/decisions/README.md). “Proposed” is deliberate:
-high-impact choices remain reviewable until implementation evidence supports acceptance.
-
-## Quality checks
-
-```bash
-python -m ruff check src tests
+```sh
+python -m pip install -e ".[dev,suite]"
+python -m ruff check . --extend-exclude skills --extend-exclude auto-agents
+python -m ruff format --check src tests
 python -m mypy src/chwezi_docs
 python -m pytest --cov=chwezi_docs
-python -m build
-python -m twine check dist/*
 ```
 
-Legacy characterization scripts remain available during migration:
+- [Changes](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Quality workflow](.github/workflows/quality.yml)
+- [Workflow measurements](docs/audits/2026-12-01-document-workflows.md) · [Evaluation protocol](docs/research/WORKFLOW_EVALUATION.md)
+- [Architecture decisions](docs/architecture/decisions/README.md) · [Roadmap](docs/planning/IMPLEMENTATION_ROADMAP.md) · [Threat model](docs/security/THREAT_MODEL.md)
+- [Windows development builds](docs/guides/DESKTOP_DISTRIBUTION.md) · [Dependencies](docs/reference/DEPENDENCIES.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
-```bash
-python test_documents_to_markdown.py
-python test_signature.py
-```
-
-## Security and privacy
-
-Core processing is local. AI organisation in the PDF organiser is optional and is not private
-local processing: by default it sends filenames and PDF metadata (title and author) to your chosen
-provider, and only sends text previews of unclear files if you explicitly enable content analysis.
-The web interface listens on 127.0.0.1:5000 only, has no authentication, keeps the API key
-server-side and rejects cross-origin requests; do not expose it to a network. Default models are
-`gemini-3.8-flash`, `claude-haiku-5-5` and `deepseek-flash`.
-
-Report vulnerabilities using the process in [SECURITY.md](SECURITY.md).
-
-## Licensing status
-
-The historical README claimed MIT licensing, but no licence file exists in repository history.
-Distribution terms are therefore unresolved. A maintainer must select and add a licence before
-the project is published to PyPI or redistributed as an application. See
-[dependency governance](docs/reference/DEPENDENCIES.md) for third-party licensing concerns.
+The repository has no project licence file. Distribution terms remain unresolved.
+The Windows build workflow produces an unsigned verification bundle for testing.

@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import threading
 import tkinter as tk
-from collections.abc import Callable
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
+from PIL import Image, ImageTk
+
+from signature_placement import A4_HEIGHT, A4_WIDTH, fit_signature, from_corner
 from ui_icons import IconStore
 from ui_theme import (
     BODY_FONT,
@@ -20,6 +22,9 @@ from ui_theme import (
 )
 from window_geometry import centered_geometry
 
+if TYPE_CHECKING:
+    from pdf_signature import PDFSignature
+
 
 class SignatureApp:
     POSITIONS: ClassVar[tuple[tuple[str, str, int, int], ...]] = (
@@ -29,7 +34,7 @@ class SignatureApp:
         ("SE", "bottom-right", 1, 1),
     )
 
-    def __init__(self, root: tk.Tk, signature_factory: Callable[..., Any]):
+    def __init__(self, root: tk.Tk, signature_factory: type[PDFSignature]):
         self.root = root
         self.signature_factory = signature_factory
         self.icons = IconStore()
@@ -47,7 +52,7 @@ class SignatureApp:
         self.output_path = tk.StringVar()
         self.batch_mode = tk.BooleanVar(value=False)
         self.pages_var = tk.StringVar(value="all")
-        self.range_var = tk.StringVar(value="1")
+        self.range_var = tk.StringVar()
         self.skip_var = tk.StringVar(value="")
         self.position = tk.StringVar(value="bottom-left")
         self.scale = tk.DoubleVar(value=25)
@@ -55,6 +60,9 @@ class SignatureApp:
         self.y_offset = tk.DoubleVar(value=0.5)
         self.opacity = tk.DoubleVar(value=100)
         self.rotation = tk.IntVar(value=0)
+        self.landscape = tk.BooleanVar(value=False)
+        self._thumbnail = None
+        self._margin_controls = []
         self._pos_buttons: dict[str, tk.Button] = {}
         self._signing = False
         self.sign_button = None
@@ -147,21 +155,25 @@ class SignatureApp:
             config,
             textvariable=self.pages_var,
             state="readonly",
-            values=["all", "first", "last", "odd", "even", "range"],
+            values=["all", "first", "last", "odd", "even", "Sign only"],
             width=12,
         )
         pages.grid(row=0, column=1, sticky="w", padx=8)
         pages.bind("<<ComboboxSelected>>", self._on_pages_change)
-        self._range_label = ttk.Label(config, text="Range", style="Card.TLabel")
-        self._range_entry = ttk.Entry(config, textvariable=self.range_var, width=14)
+        ttk.Label(config, text="Sign only", style="Card.TLabel").grid(row=1, column=0, sticky="w")
+        self._range_entry = ttk.Entry(config, textvariable=self.range_var)
+        self._range_entry.grid(row=1, column=1, sticky="ew", padx=8, pady=3)
+        self.range_var.trace_add("write", self._on_only_change)
+        ttk.Label(config, text="3 or 1,5,9-12", style="Muted.TLabel").grid(
+            row=1, column=2, sticky="w"
+        )
 
-        exempt_label = ttk.Label(config, text="Exempt pages", style="Card.TLabel")
+        exempt_label = ttk.Label(config, text="Skip pages", style="Card.TLabel")
         exempt_label.grid(row=2, column=0, sticky="w", pady=3)
         self._bind_icon(exempt_label, "actions", "file-minus", 16)
-        ttk.Entry(config, textvariable=self.skip_var, width=18).grid(
-            row=2, column=1, sticky="w", padx=8
-        )
-        ttk.Label(config, text="3 or 1,5,9-12", style="Muted.TLabel").grid(
+        self._skip_entry = ttk.Entry(config, textvariable=self.skip_var)
+        self._skip_entry.grid(row=2, column=1, sticky="ew", padx=8)
+        ttk.Label(config, text="Always skipped", style="Muted.TLabel").grid(
             row=2, column=2, sticky="w"
         )
 
@@ -188,23 +200,16 @@ class SignatureApp:
             self._bind_icon(button, "actions", f"move-{direction}", 15)
 
         sliders = [
-            ("Size · % of page width", self.scale, 10, 100, 1, "expand"),
+            ("Size · % of A4 width", self.scale, 10, 100, 1, "expand"),
             (
                 "Horizontal margin · inches",
                 self.x_offset,
-                0.1,
-                2.0,
-                0.1,
+                0,
+                A4_WIDTH / 72,
+                0.01,
                 "move-horizontal",
             ),
-            (
-                "Vertical margin · inches",
-                self.y_offset,
-                0.1,
-                2.0,
-                0.1,
-                "move-vertical",
-            ),
+            ("Vertical margin · inches", self.y_offset, 0, A4_HEIGHT / 72, 0.01, "move-vertical"),
             ("Opacity · %", self.opacity, 10, 100, 1, "blend"),
             ("Rotation · degrees", self.rotation, 0, 360, 1, "rotate-cw"),
         ]
@@ -220,17 +225,40 @@ class SignatureApp:
                 to=high,
                 variable=variable,
                 orient="horizontal",
-                command=lambda value, target=value_label, step=resolution: self._on_slider(
-                    value, target, step
-                ),
             )
             scale.grid(row=row, column=1, sticky="ew", padx=8)
-            self._on_slider(variable.get(), value_label, resolution)
+            if resolution < 1:
+                self._margin_controls.append((scale, variable, value_label))
+                for key, delta in (("Left", -resolution), ("Right", resolution)):
+                    scale.bind(
+                        f"<{key}>",
+                        lambda event, step=delta: self._nudge_margin(event.widget, step),
+                    )
+            else:
+                value_label.configure(text=str(round(variable.get())))
+                variable.trace_add(
+                    "write",
+                    lambda *_, var=variable, label=value_label: label.configure(
+                        text=str(round(var.get()))
+                    ),
+                )
 
-        preview = ttk.LabelFrame(placement_tab, text="Live preview", style="Card.TLabelframe")
+        preview = ttk.LabelFrame(placement_tab, text="A4 preview", style="Card.TLabelframe")
         preview.grid(row=0, column=1, sticky="nsew")
-        self.canvas = tk.Canvas(preview, width=260, height=240, highlightthickness=1)
-        self.canvas.pack(expand=True)
+        ttk.Checkbutton(
+            preview, text="Landscape preview", variable=self.landscape, style="Card.TCheckbutton"
+        ).pack(anchor="w", pady=(0, 4))
+        self.canvas = tk.Canvas(
+            preview, width=260, height=210, highlightthickness=1, cursor="crosshair"
+        )
+        self.canvas.pack(fill="both", expand=True)
+        ttk.Label(preview, text="Click or drag to place the signature.", style="Card.TLabel").pack(
+            pady=(4, 0)
+        )
+        self.canvas.bind("<Configure>", lambda _: self._update_preview())
+        self.canvas.bind("<Button-1>", self._place_signature)
+        self.canvas.bind("<B1-Motion>", self._place_signature)
+        self.sig_path.trace_add("write", self._load_thumbnail)
 
         for variable in (
             self.position,
@@ -239,7 +267,7 @@ class SignatureApp:
             self.y_offset,
             self.opacity,
             self.rotation,
-            self.pages_var,
+            self.landscape,
         ):
             variable.trace_add("write", lambda *_: self._update_preview())
 
@@ -362,13 +390,15 @@ class SignatureApp:
         if self.input_path.get():
             self._auto_output(self.input_path.get())
 
+    def _on_only_change(self, *_args) -> None:
+        if self.range_var.get():
+            self.pages_var.set("Sign only")
+
     def _on_pages_change(self, _event=None) -> None:
-        if self.pages_var.get() == "range":
-            self._range_label.grid(row=1, column=0, sticky="w")
-            self._range_entry.grid(row=1, column=1, sticky="w", padx=8)
+        if self.pages_var.get() == "Sign only":
+            self._range_entry.focus_set()
         else:
-            self._range_label.grid_remove()
-            self._range_entry.grid_remove()
+            self.range_var.set("")
 
     def _select_position(self, position: str) -> None:
         self.position.set(position)
@@ -387,77 +417,87 @@ class SignatureApp:
                 highlightbackground=(self.palette.accent if selected else self.palette.border),
             )
 
-    def _on_slider(self, value, label, resolution) -> None:
-        number = float(value)
-        label.configure(text=f"{number:.1f}" if resolution < 1 else str(round(number)))
+    @staticmethod
+    def _nudge_margin(slider, step) -> str:
+        slider.set(min(float(slider["to"]), max(0, slider.get() + step)))
+        return "break"
+
+    def _load_thumbnail(self, *_args) -> None:
+        self._thumbnail = None
+        try:
+            with Image.open(self.sig_path.get().strip(), formats=["PNG"]) as image:
+                self._image_ratio = image.height / image.width
+                image.thumbnail((800, 800))
+                self._thumbnail = image.convert("RGBA")
+        except (OSError, ValueError, Image.DecompressionBombError):
+            # A path being typed may be incomplete. Signing validates the full image.
+            pass
         self._update_preview()
 
-    def _update_preview(self) -> None:
-        if not hasattr(self, "canvas"):
+    def _place_signature(self, event) -> None:
+        # The pointer marks the centre. Convert back to distances from the chosen corner.
+        left, top, ppi, page_w, page_h, box_w, box_h = self._preview_geometry
+        if event.type == tk.EventType.ButtonPress and not (
+            left <= event.x <= left + page_w and top <= event.y <= top + page_h
+        ):
             return
+        x, y = event.x - left, event.y - top
+        position = self.position.get()
+        if position.endswith("right"):
+            x = page_w - x
+        if position.startswith("bottom"):
+            y = page_h - y
+        self.x_offset.set(max(0, (x - box_w / 2) / ppi))
+        self.y_offset.set(max(0, (y - box_h / 2) / ppi))
+
+    def _update_preview(self) -> None:
         canvas = self.canvas
         canvas.delete("all")
-        width = max(220, canvas.winfo_width() or 260)
-        height = max(200, canvas.winfo_height() or 240)
-        margin = 14
-        page_height = height - 2 * margin
-        page_width = page_height * (210 / 297)
-        page_x = (width - page_width) / 2
-        page_y = margin
+        width, height = max(30, canvas.winfo_width()), max(30, canvas.winfo_height())
+        sheet_w, sheet_h = (A4_HEIGHT, A4_WIDTH) if self.landscape.get() else (A4_WIDTH, A4_HEIGHT)
+        zoom = min((width - 24) / sheet_w, (height - 24) / sheet_h)
+        page_w, page_h = sheet_w * zoom, sheet_h * zoom
+        left, top = (width - page_w) / 2, (height - page_h) / 2
         canvas.create_rectangle(
-            page_x,
-            page_y,
-            page_x + page_width,
-            page_y + page_height,
-            fill=self.palette.surface_raised,
+            left,
+            top,
+            left + page_w,
+            top + page_h,
+            fill="white",
             outline=self.palette.border,
             width=2,
         )
 
-        signature_width = page_width * (self.scale.get() / 100)
-        signature_height = signature_width * 0.4
-        horizontal = self.x_offset.get() * 20
-        vertical = self.y_offset.get() * 20
-        position = self.position.get()
-        if position == "bottom-left":
-            x = page_x + horizontal
-            y = page_y + page_height - vertical - signature_height
-        elif position == "bottom-right":
-            x = page_x + page_width - horizontal - signature_width
-            y = page_y + page_height - vertical - signature_height
-        elif position == "top-left":
-            x = page_x + horizontal
-            y = page_y + vertical
-        else:
-            x = page_x + page_width - horizontal - signature_width
-            y = page_y + vertical
+        ppi = 72 * zoom
+        requested = A4_WIDTH * zoom * self.scale.get() / 100
+        ratio = self._image_ratio if self._thumbnail is not None else 0.4
+        rotation = self.rotation.get()
+        sig_w, sig_h, box_w, box_h = fit_signature(
+            page_w, page_h, requested, requested * ratio, rotation
+        )
+        self._preview_geometry = left, top, ppi, page_w, page_h, box_w, box_h
+        max_x, max_y = max(0, page_w - box_w), max(0, page_h - box_h)
+        for (slider, variable, label), travel in zip(
+            self._margin_controls, (max_x, max_y), strict=True
+        ):
+            limit = travel / ppi
+            slider.configure(to=limit)
+            if variable.get() > limit:
+                variable.set(limit)
+            label.configure(text=f"{variable.get():.2f}")
 
+        x, y = from_corner(
+            self.position.get(), max_x, max_y, self.x_offset.get() * ppi, self.y_offset.get() * ppi
+        )
+        cx, cy = left + x + box_w / 2, top + page_h - y - box_h / 2
+        image = self._thumbnail or Image.new("RGBA", (1, 1), self.palette.accent)
+        image = image.resize((max(1, round(sig_w)), max(1, round(sig_h))), Image.Resampling.LANCZOS)
         opacity = self.opacity.get() / 100
-        stipple = "" if opacity > 0.7 else ("gray50" if opacity > 0.4 else "gray25")
-        canvas.create_rectangle(
-            x,
-            y,
-            x + signature_width,
-            y + signature_height,
-            fill=self.palette.accent_secondary,
-            outline=self.palette.accent_secondary,
-            width=1,
-            stipple=stipple,
-        )
-        canvas.create_text(
-            x + signature_width / 2,
-            y + signature_height / 2,
-            text="SIGN",
-            fill=self.palette.surface_sunken,
-            font=(BODY_FONT, 7, "bold"),
-        )
-        canvas.create_text(
-            width // 2,
-            height // 2,
-            text=f"A4 · {int(self.rotation.get())}°",
-            fill=self.palette.text_muted,
-            font=(BODY_FONT, 9),
-        )
+        image.putalpha(image.getchannel("A").point(lambda alpha: round(alpha * opacity)))
+        if rotation:
+            image = image.rotate(rotation, expand=True, resample=Image.Resampling.BICUBIC)
+        self._preview_image = ImageTk.PhotoImage(image, master=canvas)
+        canvas.create_image(cx, cy, image=self._preview_image)
 
     def _write_log(self, message: str) -> None:
         def append() -> None:
@@ -474,11 +514,21 @@ class SignatureApp:
         signature = self.sig_path.get().strip()
         source = self.input_path.get().strip()
         output = self.output_path.get().strip()
-        pages = (
-            self.range_var.get().strip()
-            if self.pages_var.get() == "range"
-            else self.pages_var.get()
-        )
+        pages = self.pages_var.get()
+        skip_pages = self.skip_var.get().strip()
+        field = self._range_entry
+        try:
+            if pages == "Sign only":
+                pages = self.range_var.get().strip()
+                self.signature_factory.parse_page_list(pages)
+            field = self._skip_entry
+            if skip_pages:
+                self.signature_factory.parse_page_list(skip_pages)
+        except ValueError as error:
+            self.notebook.select(1)
+            messagebox.showerror("Check page numbers", str(error))
+            field.focus_set()
+            return
 
         if not signature:
             messagebox.showerror("Signature needed", "Select a PNG signature image first.")
@@ -499,7 +549,6 @@ class SignatureApp:
         y_offset = self.y_offset.get()
         opacity = self.opacity.get() / 100
         rotation = self.rotation.get()
-        skip_pages = self.skip_var.get().strip()
         self._signing = True
         if self.sign_button is not None:
             self.sign_button.configure(state="disabled")
@@ -547,7 +596,7 @@ class SignatureApp:
             self.sign_button.configure(state="normal")
 
 
-def launch_signature_gui(signature_factory: Callable[..., Any]) -> None:
+def launch_signature_gui(signature_factory: type[PDFSignature]) -> None:
     root = tk.Tk()
     SignatureApp(root, signature_factory)
     root.update_idletasks()

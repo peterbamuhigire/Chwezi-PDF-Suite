@@ -868,6 +868,8 @@ body {
 }
 
 #signaturePreviewCanvas {
+    cursor: crosshair;
+    touch-action: none;
     display: block;
     border: 1px solid var(--border);
     border-radius: 4px;

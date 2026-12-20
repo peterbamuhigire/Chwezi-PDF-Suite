@@ -682,17 +682,25 @@ function setupSignatureDragDrop() {
         }
     });
 
-    // Page selection handler
-    document.getElementById('pagesSelect').addEventListener('change', (e) => {
-        const rangeGroup = document.getElementById('pagesRangeGroup');
-        if (e.target.value === 'range') {
-            rangeGroup.style.display = 'block';
-            signatureConfig.pages = document.getElementById('pagesRange').value || '1';
-        } else {
-            rangeGroup.style.display = 'none';
-            signatureConfig.pages = e.target.value;
-        }
-        renderPreviewCanvas();
+    const preset = document.getElementById('pagesSelect');
+    const only = document.getElementById('pagesRange');
+    preset.addEventListener('change', () => {
+        if (preset.value === 'range') only.focus();
+        else only.value = '';
+        updateSignatureConfig();
+    });
+    only.addEventListener('input', () => {
+        preset.value = 'range';
+        updateSignatureConfig();
+    });
+
+    const canvas = document.getElementById('signaturePreviewCanvas');
+    canvas.addEventListener('pointerdown', event => {
+        if (event.button !== 0 || !event.isPrimary) return;
+        if (placeSignature(event)) canvas.setPointerCapture(event.pointerId);
+    });
+    canvas.addEventListener('pointermove', event => {
+        if (canvas.hasPointerCapture(event.pointerId) && event.buttons) placeSignature(event);
     });
 }
 
@@ -830,88 +838,79 @@ function updateRotation(value) {
 }
 
 function updateSignatureConfig() {
-    const pagesSelect = document.getElementById('pagesSelect').value;
-    if (pagesSelect === 'range') {
-        signatureConfig.pages = document.getElementById('pagesRange').value || '1';
-    } else {
-        signatureConfig.pages = pagesSelect;
-    }
-
-    // Get skip pages value
+    const preset = document.getElementById('pagesSelect').value;
+    signatureConfig.pages = preset === 'range'
+        ? document.getElementById('pagesRange').value.trim() : preset;
     signatureConfig.skipPages = document.getElementById('skipPages').value.trim();
+}
 
+// Use the same inch measurements and rotated bounds as the PDF overlay.
+function signatureGeometry(canvas) {
+    const landscape = document.getElementById('landscapePreview').checked;
+    const short = 210 / 25.4, long = 297 / 25.4;
+    const pageW = landscape ? long : short, pageH = landscape ? short : long;
+    const ppi = Math.min((canvas.width - 20) / pageW, (canvas.height - 20) / pageH);
+    const left = (canvas.width - pageW * ppi) / 2, top = (canvas.height - pageH * ppi) / 2;
+    const dims = signatureConfig.signatureDimensions;
+    const w = short * signatureConfig.scale, h = w * (dims ? dims.height / dims.width : 0.4);
+    const angle = -signatureConfig.rotation * Math.PI / 180;
+    const c = Math.abs(Math.cos(angle)), s = Math.abs(Math.sin(angle));
+    const boxW = w * c + h * s, boxH = w * s + h * c;
+    const fit = Math.min(1, pageW / boxW, pageH / boxH);
+    return {
+        left, top, ppi, pageW, pageH, angle, width: w * fit, height: h * fit,
+        maxX: Math.max(0, pageW - boxW * fit), maxY: Math.max(0, pageH - boxH * fit)
+    };
+}
+
+function placeSignature(event) {
+    const canvas = event.currentTarget;
+    const {left, top, ppi, pageW, pageH, maxX, maxY} = signatureGeometry(canvas);
+    const x = (event.offsetX * canvas.width / canvas.clientWidth - left) / ppi;
+    const y = (event.offsetY * canvas.height / canvas.clientHeight - top) / ppi;
+    if (event.type === 'pointerdown' && (x < 0 || x > pageW || y < 0 || y > pageH)) return false;
+    const corner = signatureConfig.position;
+    signatureConfig.xOffset = (corner.endsWith('right') ? pageW - x : x) - (pageW - maxX) / 2;
+    signatureConfig.yOffset = (corner.startsWith('bottom') ? pageH - y : y) - (pageH - maxY) / 2;
     renderPreviewCanvas();
+    return true;
+}
+
+function syncMargin(key, limit) {
+    const slider = document.getElementById(key + 'Slider');
+    // Round the final slider step up so that it can reach the exact opposite edge.
+    slider.max = Math.ceil(limit * 100) / 100;
+    const value = Math.min(limit, Math.max(0, signatureConfig[key]));
+    signatureConfig[key] = value;
+    slider.value = value === limit ? slider.max : value;
+    document.getElementById(key + 'Value').textContent = value.toFixed(2);
+    return value;
 }
 
 function renderPreviewCanvas() {
     const canvas = document.getElementById('signaturePreviewCanvas');
     if (!canvas) return;
-
     const ctx = canvas.getContext('2d');
-    const a4Ratio = 210 / 297;
+    const {left, top, ppi, pageW, pageH, angle, width, height, maxX, maxY} = signatureGeometry(canvas);
+    const dx = syncMargin('xOffset', maxX), dy = syncMargin('yOffset', maxY);
+    const corner = signatureConfig.position;
+    const cx = (pageW - maxX) / 2 + (corner.endsWith('right') ? maxX - dx : dx);
+    const cy = (pageH - maxY) / 2 + (corner.startsWith('bottom') ? maxY - dy : dy);
 
-    // Clear canvas
-    ctx.fillStyle = '#f5f5f5';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    // Draw A4 portrait page outline
-    const pageHeight = canvas.height - 20;
-    const pageWidth = pageHeight * a4Ratio;
-    const pageX = (canvas.width - pageWidth) / 2;
-    const pageY = 10;
-
-    ctx.strokeStyle = '#333';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(pageX, pageY, pageWidth, pageHeight);
-
-    // Draw page label
-    ctx.fillStyle = '#666';
-    ctx.font = '12px Arial';
-    ctx.fillText('A4 Reference', pageX + 10, pageY + 20);
-
-    // Calculate signature dimensions
-    const sigWidth = pageWidth * signatureConfig.scale;
-    const aspectRatio = signatureConfig.signatureDimensions
-        ? signatureConfig.signatureDimensions.height / signatureConfig.signatureDimensions.width
-        : 0.5;
-    const sigHeight = sigWidth * aspectRatio;
-
-    // Convert offsets to pixels
-    const pixelsPerInch = pageWidth / (210 / 25.4);
-    const xOffsetPx = signatureConfig.xOffset * pixelsPerInch;
-    const yOffsetPx = signatureConfig.yOffset * pixelsPerInch;
-
-    // Calculate position
-    let x, y;
-    if (signatureConfig.position === 'bottom-right') {
-        x = pageX + pageWidth - sigWidth - xOffsetPx;
-        y = pageY + pageHeight - sigHeight - yOffsetPx;
-    } else if (signatureConfig.position === 'bottom-left') {
-        x = pageX + xOffsetPx;
-        y = pageY + pageHeight - sigHeight - yOffsetPx;
-    } else if (signatureConfig.position === 'top-right') {
-        x = pageX + pageWidth - sigWidth - xOffsetPx;
-        y = pageY + yOffsetPx;
-    } else if (signatureConfig.position === 'top-left') {
-        x = pageX + xOffsetPx;
-        y = pageY + yOffsetPx;
-    }
-
-    // Draw signature placeholder with rotation and opacity
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.save();
+    ctx.translate(left, top);
+    ctx.scale(ppi, ppi);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, pageW, pageH);
+    ctx.strokeStyle = '#777';
+    ctx.lineWidth = 1 / ppi;
+    ctx.strokeRect(0, 0, pageW, pageH);
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
     ctx.globalAlpha = signatureConfig.opacity;
-
-    // Apply rotation
-    if (signatureConfig.rotation !== 0) {
-        const centerX = x + sigWidth / 2;
-        const centerY = y + sigHeight / 2;
-        ctx.translate(centerX, centerY);
-        ctx.rotate((-signatureConfig.rotation * Math.PI) / 180);
-        ctx.translate(-centerX, -centerY);
-    }
-
     if (signatureConfig.signatureImage) {
-        ctx.drawImage(signatureConfig.signatureImage, x, y, sigWidth, sigHeight);
+        ctx.drawImage(signatureConfig.signatureImage, -width / 2, -height / 2, width, height);
     }
     ctx.restore();
 }
@@ -924,6 +923,14 @@ async function processSignature() {
 
     if (signatureConfig.pdfs.length === 0) {
         showToast('Please upload PDFs to sign', 'warning');
+        return;
+    }
+
+    updateSignatureConfig();
+    if (document.getElementById('pagesSelect').value === 'range'
+        && !/^\d+(?:\s*-\s*\d+)?(?:\s*,\s*\d+(?:\s*-\s*\d+)?)*$/.test(signatureConfig.pages)) {
+        showToast('Enter a page, a range or a list such as 3,5-7,10.', 'warning');
+        document.getElementById('pagesRange').focus();
         return;
     }
 
@@ -989,9 +996,12 @@ async function processSignature() {
             `;
 
             resultsDiv.style.display = 'block';
-            document.getElementById('signaturePdfStep').style.display = 'none';
-
-            showToast(`Successfully signed ${result.signed.length} PDFs`, 'success');
+            if (result.failed.length) {
+                showToast('Some PDFs could not be signed. Check the results and try again.', 'warning');
+            } else {
+                document.getElementById('signaturePdfStep').style.display = 'none';
+                showToast(`Successfully signed ${result.signed.length} PDFs`, 'success');
+            }
         } else {
             showToast('Error: ' + result.error, 'error');
         }
@@ -1015,6 +1025,7 @@ function resetSignature() {
         signatureImageName: '',
         signatureDimensions: null,
         pages: 'all',
+        skipPages: '',
         position: 'bottom-left',
         scale: 0.11,
         xOffset: 0.5,
@@ -1036,7 +1047,7 @@ function resetSignature() {
     document.getElementById('pagesSelect').value = 'all';
     document.getElementById('pagesRange').value = '';
     document.getElementById('skipPages').value = '';
-    document.getElementById('pagesRangeGroup').style.display = 'none';
+    document.getElementById('landscapePreview').checked = false;
     selectPosition('bottom-left');
 
     // Reset sliders

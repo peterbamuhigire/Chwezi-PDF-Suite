@@ -43,6 +43,80 @@ class RecoveryTests(unittest.TestCase):
         folder = self.base / 'jobs' / saved['operation']['id']
         self.assertFalse((folder / 'result.json').exists())
 
+    def crash_before_job_is_prepared(self, kind):
+        """Die while queuing for host memory: the operation is saved, its job folder is not."""
+        import execution
+        original = execution.Execution.admit
+        def crash(obj, job_kind, op, folder):
+            if job_kind == kind:
+                raise PowerLoss()
+            return original(obj, job_kind, op, folder)
+        with patch.object(execution.Execution, 'admit', crash):
+            with self.assertRaises(PowerLoss):
+                self.run_driver()
+        saved = json.loads((self.base / 'run-codex.json').read_text())
+        self.assertEqual(saved['operation']['kind'], kind)
+        self.assertIsNone(saved.get('job_id'))
+        self.assertFalse((self.base / 'jobs' / saved['operation']['id'] / 'spec.json').exists())
+        return saved
+
+    def test_crash_in_memory_queue_resumes_the_unprepared_job(self):
+        # Garage 23 Dec 2026: power loss in waiting_memory; every resume then blocked on spec.json.
+        for kind in ('agent', 'verifying'):
+            with self.subTest(kind=kind):
+                saved = self.crash_before_job_is_prepared(kind)
+                self.assertEqual(self.run_driver(resume=True), 0, self.last_output)
+                state = json.loads((self.base / 'status.json').read_text())
+                self.assertEqual((state['state'], state['run_id']), ('done', saved['run_id']))
+                self.tearDown()
+                self.setUp()
+
+    def test_boot_change_with_unprepared_later_gate_replays_when_safe(self):
+        import durable
+        import execution
+        self.cfg.update(verification_replay_safe=True,
+                        verify=[[sys.executable, '-c', 'pass'], [sys.executable, '-c', 'print(2)']])
+        original = execution.Execution.admit
+        gates = []
+        def crash(obj, kind, op, folder):
+            if kind == 'verifying':
+                gates.append(op['id'])
+                if len(gates) == 2:
+                    raise PowerLoss()
+            return original(obj, kind, op, folder)
+        with patch.object(durable, 'boot_identity', return_value='boot-a'), patch.object(execution.Execution, 'admit', crash):
+            with self.assertRaises(PowerLoss):
+                self.run_driver()
+        with patch.object(durable, 'boot_identity', return_value='boot-b'):
+            self.assertEqual(self.run_driver(resume=True), 0, self.last_output)
+
+    def test_recover_clears_a_run_already_blocked_on_an_unprepared_job(self):
+        import durable
+        self.cfg.update(recovery_policy='local-only')
+        saved = self.crash_before_job_is_prepared('agent')
+        saved.update(state='blocked', reason='No such file or directory: spec.json')
+        durable.write_json(self.base / 'run-codex.json', saved)
+        self.assertEqual(self.run_driver(recover=True), 0, self.last_output)
+        self.assertEqual(json.loads((self.base / 'status.json').read_text())['state'], 'done')
+
+    def test_missing_spec_still_blocks_when_the_job_may_have_launched(self):
+        import durable
+        for evidence in ('job_id', 'result.json', 'output.log'):
+            with self.subTest(evidence=evidence):
+                saved = self.crash_before_job_is_prepared('agent')
+                if evidence == 'job_id':
+                    saved['job_id'] = saved['operation']['id']
+                    durable.write_json(self.base / 'run-codex.json', saved)
+                else:
+                    folder = self.base / 'jobs' / saved['operation']['id']
+                    folder.mkdir(parents=True, exist_ok=True)
+                    (folder / evidence).write_text('{}')
+                self.fake.write_text("raise RuntimeError('Agent must not run')")
+                self.assertEqual(self.run_driver(resume=True), 2)
+                self.assertIn('spec.json', self.last_output)
+                self.tearDown()
+                self.setUp()
+
     def test_cancel_requires_deliberate_recovery(self):
         self.cfg.update(recovery_policy='local-only')
         self.base.mkdir(parents=True)
@@ -160,13 +234,19 @@ class RecoveryTests(unittest.TestCase):
         import driver
         with patch.object(driver, 'executable', side_effect=lambda name: name):
             pre={'skills':'preload','subagents':'inherit'}
-            self.assertEqual(driver.agent_command({**pre,'runner':'codex','runner_args':['--json']}), ['codex','exec','--json','-'])
+            self.assertEqual(driver.agent_command({**pre,'runner':'codex','runner_args':['--json']}), ['codex','exec','--model','gpt-6.3-astra','--json','-'])
+            for args in (['-m','custom'], ['--model=custom'], ['--model','custom'], ['-mcustom'],
+                         ['-c','model="custom"'], ['--config=model="custom"'], ['-p','owner'], ['--profile=owner']):
+                with self.subTest(args=args):
+                    cfg={**pre,'runner':'codex','runner_args_by_runner':{'codex':args}}
+                    self.assertEqual(driver.agent_command(cfg), ['codex','exec',*args,'-'])
+            self.assertEqual(driver.codex_model_args(['-c','model_reasoning_effort="medium"']), ['--model','gpt-6.3-astra'])
             self.assertEqual(driver.agent_command({**pre,'runner':'claude','runner_args':['--output-format','json']}), ['claude','-p','--output-format','json'])
             cfg={**pre,'runner':'claude','runner_args_by_runner':{'codex':['--model','example-model'],'claude':[]}}
             self.assertEqual(driver.agent_command(cfg), ['claude','-p'])
             # Defaults (skills=on-demand, subagents=economy) insert only the skill profile and, for Claude,
             # the subagent file, before the owner's arguments. Codex has no subagent arguments.
-            self.assertEqual(driver.agent_command({'runner':'codex','runner_args':['--json']}), ['codex','exec','-p',driver.CODEX_SKILL_PROFILE,'--json','-'])
+            self.assertEqual(driver.agent_command({'runner':'codex','runner_args':['--json']}), ['codex','exec','-p',driver.CODEX_SKILL_PROFILE,'--model','gpt-6.3-astra','--json','-'])
             argv=driver.agent_command({'runner':'claude','runner_args':['--output-format','json']})
             self.assertEqual((argv[:3], argv[4], argv[6:]), (['claude','-p','--settings'], '--agents', ['--output-format','json']))
             self.assertTrue(argv[3].endswith('skills-on-demand.claude.json'))

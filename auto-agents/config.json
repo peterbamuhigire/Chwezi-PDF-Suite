@@ -36,7 +36,7 @@
     ],
     "codex": [
       "--model",
-      "gpt-6.2-sol",
+      "gpt-6.3-astra",
       "-c",
       "model_reasoning_effort=\"medium\""
     ]

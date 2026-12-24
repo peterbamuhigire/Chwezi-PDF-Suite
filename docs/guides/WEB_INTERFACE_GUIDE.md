@@ -1,6 +1,6 @@
 # Organize and sign PDFs in a local browser
 
-Start the server with `python web_interface.py` or `START_WEB_INTERFACE.bat` on Windows, then open `http://127.0.0.1:5000`. The server accepts loopback hosts and rejects cross-origin browser writes. It is intended for a single computer and has no account authentication.
+Start the server with `python web_interface.py`, then open `http://127.0.0.1:5000`. The server accepts loopback hosts and rejects cross-origin browser writes. It is intended for a single computer and has no account authentication.
 
 ## Review and file documents
 
@@ -19,7 +19,13 @@ The server keeps the key in memory. For the same provider a blank key field reta
 
 ## Sign and download
 
-Open **Sign PDFs**, supply a PNG signature, choose a corner, size, offsets, rotation, opacity, included pages and optional skipped pages. The preview draws the uploaded image on a reference page. Upload the PDFs and run **Sign PDFs**. Download each successful result before the session expires. The stamp is a visual image. Certificate-based digital signing is outside this workflow. [Placement, page ranges and CLI options](SIGNATURE_GUIDE.md)
+1. Open **Sign PDFs** and upload a PNG signature.
+2. Choose a preset or enter a page, range or list in **Sign only**. For example, enter `1,3-5` and put `4` in **Skip pages** to sign pages 1, 3 and 5.
+3. Set size, rotation and opacity. Click or drag on the blank A4 preview, or use the horizontal and vertical margins. Select **Landscape preview** if appropriate. The image stays inside the sheet.
+4. Upload the PDFs, run **Sign PDFs** and check the page counts. If no pages match, correct the selection and try again.
+5. Download each successful result before the session expires. Check the image against the actual text in the copy.
+
+The tool adds a visible image. [Placement, page ranges and CLI options](SIGNATURE_GUIDE.md)
 
 Uploads and downloads use opaque session-specific IDs. Two inputs named `agreement.pdf` can produce separate downloads. Invalid or expired IDs require a new upload. On later requests the server evicts state idle for over 12 hours and attempts to delete its temporary files. Restarting the server also invalidates old sessions. Files already moved into the library stay there.
 

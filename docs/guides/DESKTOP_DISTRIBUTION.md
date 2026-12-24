@@ -9,7 +9,7 @@ without relying on a developer Python installation:
 | Executable | Source entry point | Purpose |
 | --- | --- | --- |
 | `ChweziPDFSuite.exe` | `index-app.py` | suite launcher |
-| `ChweziOrganizer.exe` | `web_interface.py` | localhost PDF organiser |
+| `ChweziOrganizer.exe` | `organize_batch.py` | desktop PDF organiser |
 | `ChweziSigner.exe` | `pdf_signature.py` | visual PDF signature placement |
 | `ChweziMarkdown.exe` | `documents_to_markdown.py` | document-to-Markdown converter |
 
@@ -42,10 +42,12 @@ The applications never install dependencies while running.
 
 ## Diagnose and generate
 
-The packaging generator lives in Peter's canonical software-engineering skill engine:
+For an unchanged checkout, build from the checked-in definitions below.
+Regeneration requires the maintainer’s `desktop_suite_packager.py` tool, which
+is separate from this repository. Set `$Packager` to its local path before using
+these commands.
 
 ```powershell
-$Packager = 'C:\wamp64\www\chwezi-dev-engine\skills\languages\python-modern-standards\scripts\desktop_suite_packager.py'
 python $Packager doctor --config packaging\desktop-suite.toml
 python $Packager generate --config packaging\desktop-suite.toml
 ```
@@ -80,9 +82,10 @@ Before release, test on a clean supported Windows machine:
 1. Start `ChweziPDFSuite.exe` and launch all three cards.
 2. Switch light/dark mode and restart each GUI to confirm preference persistence.
 3. Convert representative PDF, EPUB, DOCX, DOC, and PPTX files.
-4. Preview and place a signature on a disposable PDF.
-5. Start the organiser, confirm it binds only to `127.0.0.1`, and exercise file selection and a
-   dry-run workflow.
+4. On a six-page test PDF, enter `1,3-5` in **Sign only**, skip `4`, place the image in
+   the middle of the preview and verify that only pages 1, 3 and 5 are stamped.
+5. Start the desktop organiser, preview a disposable folder and review the proposed names
+   and destinations before moving selected test files.
 6. Scan the artifact and review `THIRD_PARTY_NOTICES.md` against the locked dependency set.
 
 ## Signed public release

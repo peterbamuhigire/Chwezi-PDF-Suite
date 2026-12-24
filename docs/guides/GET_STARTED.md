@@ -5,7 +5,7 @@
 Use Python 3.11 or newer. Python 3.12 is the primary development version.
 
 ```powershell
-python -m pip install -e ".[dev,extract]"
+python -m pip install -e ".[suite]"
 ```
 
 ## Open the document launcher
@@ -15,6 +15,19 @@ python index-app.py
 ```
 
 The launcher opens centered and provides the PDF organiser, PDF signer, and unified Documents to Markdown converter.
+
+## Sign a PDF
+
+Open **Sign PDFs**, choose the PNG and PDF, then select **Placement**. Enter
+`1,3-5` in **Sign only** and `4` in **Skip pages** to sign pages 1, 3 and 5.
+Click or drag on the A4 preview and choose **Sign selected PDF files**. Open
+the saved copy to check it. [Full signing guide](SIGNATURE_GUIDE.md)
+
+## Sort a folder
+
+Open **Organize PDFs** and choose separate input and library folders. Select
+**Preview files**, edit any proposed names or folders, then choose **Move selected**
+for the documents you want to file. [Sorting guide](SMART_RENAMING_GUIDE.md)
 
 ## Convert documents to Markdown
 

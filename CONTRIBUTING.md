@@ -5,8 +5,8 @@ change, preserve legacy behaviour with characterization tests, and avoid adding 
 to interface layers.
 
 ```bash
-python -m pip install -e ".[dev,extract]"
-python -m ruff check src tests
+python -m pip install -e ".[dev,suite]"
+python -m ruff check . --extend-exclude skills --extend-exclude auto-agents
 python -m ruff format --check src tests
 python -m mypy src/chwezi_docs
 python -m pytest --cov=chwezi_docs

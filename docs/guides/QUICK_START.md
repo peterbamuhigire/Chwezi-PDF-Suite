@@ -1,9 +1,9 @@
 # Quick Start
 
-Install the extraction and development dependencies:
+From the project folder, [activate your virtual environment](../../INSTALLATION.md) and install the suite.
 
 ```powershell
-python -m pip install -e ".[dev,extract]"
+python -m pip install -e ".[suite]"
 ```
 
 Launch the suite:
@@ -12,7 +12,11 @@ Launch the suite:
 python index-app.py
 ```
 
-Or launch the unified converter directly:
+Select **Sign PDFs** to [place a PNG on selected pages](SIGNATURE_GUIDE.md) or
+**Organize PDFs** to [review filenames and folders](SMART_RENAMING_GUIDE.md).
+You can also [work in a local browser](WEB_INTERFACE_GUIDE.md).
+
+To launch the converter directly, run the following command.
 
 ```powershell
 python documents_to_markdown.py --gui

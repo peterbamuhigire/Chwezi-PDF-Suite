@@ -5,6 +5,18 @@ public release line begins.
 
 ## Unreleased
 
+### PDF signer, 20 December 2026
+
+- Place a PNG anywhere on an A4 reference sheet by clicking, dragging or adjusting
+  margins from zero to the available space. Both previews support landscape sheets.
+- Keep the rotated image inside the visible page, including on cropped and rotated
+  PDFs. Margins can exceed two inches. Oversized images scale down to fit.
+- Type a page, range or list directly into **Sign only** beside **Skip pages**.
+  Skipped pages take priority. An empty result reports a failure for that PDF and
+  preserves any previous output.
+- Updated the [signing guide](docs/guides/SIGNATURE_GUIDE.md), [setup instructions](INSTALLATION.md)
+  and [project overview](README.md).
+
 ### Document workflows, 1 December 2026
 
 - Added offline category ranking, readable destination names, and review before moving

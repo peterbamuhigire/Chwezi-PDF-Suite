@@ -18,7 +18,7 @@ from pdf_signature import PDFSignature
 
 class _FakePage:
     def __init__(self):
-        self.mediabox = type("Box", (), {"width": 595, "height": 842})()
+        self.cropbox = self.rect = type("Box", (), {"width": 595, "height": 842})()
         self.rotation = 0
         self.calls = 0
 

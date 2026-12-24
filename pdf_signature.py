@@ -16,6 +16,7 @@ Features:
 """
 
 import json
+import math
 import os
 import re
 import tempfile
@@ -52,12 +53,15 @@ except ImportError:
     raise
 
 
+from signature_placement import A4_HEIGHT, A4_WIDTH, fit_signature, from_corner
+
+
 class PDFSignature:
     """Core signature placement engine"""
 
     VALID_POSITIONS: ClassVar[list[str]] = ['bottom-right', 'bottom-left', 'top-right', 'top-left']
     VALID_PAGE_OPTIONS: ClassVar[list[str]] = ['all', 'first', 'last', 'odd', 'even']
-    A4_PORTRAIT_WIDTH_POINTS = 595.2755905511812  # 210 mm at 72 PDF points/inch
+    A4_PORTRAIT_WIDTH_POINTS = A4_WIDTH
     OVERLAY_CACHE_LIMIT = 16
 
     @staticmethod
@@ -82,8 +86,8 @@ class PDFSignature:
             signature_image_path: Path to PNG signature image
             position: Corner position - 'bottom-right', 'bottom-left', 'top-right', 'top-left'
             scale: Signature width as fraction of A4 portrait width (0.1-1.0)
-            x_offset: Horizontal margin from edge in inches (0.1-2.0)
-            y_offset: Vertical margin from edge in inches (0.1-2.0)
+            x_offset: Horizontal distance from the chosen edge in inches (zero or more)
+            y_offset: Vertical distance from the chosen edge in inches (zero or more)
             opacity: Transparency level (0.1-1.0, where 1.0 is opaque)
             rotation: Rotation angle in degrees (0-360)
             pages: Page selection - 'all', 'first', 'last', 'odd', 'even', or range
@@ -113,12 +117,11 @@ class PDFSignature:
             raise ValueError("Scale must be between 0.1 and 1.0")
         self.scale = scale
 
-        # Validate offsets
-        if not 0.1 <= x_offset <= 2.0:
-            raise ValueError("X offset must be between 0.1 and 2.0 inches")
-        if not 0.1 <= y_offset <= 2.0:
-            raise ValueError("Y offset must be between 0.1 and 2.0 inches")
-        self.x_offset = x_offset * 72  # Convert inches to points
+        # Each page has its own usable range, including in mixed-size batches.
+        for axis, offset in (("X", x_offset), ("Y", y_offset)):
+            if offset < 0 or not math.isfinite(offset * 72):
+                raise ValueError(f"{axis} offset must be a finite, non-negative number of inches")
+        self.x_offset = x_offset * 72
         self.y_offset = y_offset * 72
 
         # Validate opacity
@@ -133,31 +136,20 @@ class PDFSignature:
 
         # Validate and parse pages
         self.pages = pages
-        self._validate_pages_format()
-
-        # Compile ranges once; signing checks membership for every page.
         self._skip_intervals = (
-            self._parse_page_intervals(skip_pages.strip())
-            if skip_pages and skip_pages.strip()
-            else ()
+            self.parse_page_list(skip_pages.strip()) if skip_pages and skip_pages.strip() else ()
         )
         self._page_intervals = (
-            self._parse_page_intervals(self.pages)
-            if self.pages not in self.VALID_PAGE_OPTIONS
-            else ()
+            self.parse_page_list(pages) if pages not in self.VALID_PAGE_OPTIONS else ()
         )
 
-    def _validate_pages_format(self):
-        """Validate the pages parameter format"""
-        if self.pages in self.VALID_PAGE_OPTIONS:
-            return
-
-        # Check if it's a valid range format (e.g., "1-5,10,15-20")
-        if not re.match(r'^[\d\s,\-]+$', self.pages):
-            raise ValueError(
-                "Invalid pages format. Use 'all', 'first', 'last', 'odd', 'even', "
-                "or ranges like '1-5,10,15-20'"
-            )
+    @classmethod
+    def parse_page_list(cls, text):
+        """Require at least one page and keep preset names out of explicit lists."""
+        intervals = cls._parse_page_intervals(text)
+        if not intervals:
+            raise ValueError("Enter a page, a range or a list such as 3,5-7,10.")
+        return intervals
 
     @staticmethod
     def _parse_page_intervals(range_str):
@@ -224,7 +216,6 @@ class PDFSignature:
         if self._interval_contains(self._skip_intervals, page_num):
             return False
 
-
         if self.pages == 'all':
             return True
         elif self.pages == 'first':
@@ -239,33 +230,11 @@ class PDFSignature:
             return self._interval_contains(self._page_intervals, page_num)
 
     def _calculate_position(self, page_width, page_height, sig_width, sig_height):
-        """
-        Calculate x,y coordinates based on position and offsets.
-
-        Args:
-            page_width: Page width in points
-            page_height: Page height in points
-            sig_width: Signature width in points
-            sig_height: Signature height in points
-
-        Returns:
-            tuple: (x, y) coordinates in points
-        """
-        # PDF coordinates: (0,0) at bottom-left
-        if self.position == 'bottom-right':
-            x = page_width - sig_width - self.x_offset
-            y = self.y_offset
-        elif self.position == 'bottom-left':
-            x = self.x_offset
-            y = self.y_offset
-        elif self.position == 'top-right':
-            x = page_width - sig_width - self.x_offset
-            y = page_height - sig_height - self.y_offset
-        elif self.position == 'top-left':
-            x = self.x_offset
-            y = page_height - sig_height - self.y_offset
-
-        return x, y
+        """Position the rotated bounding box in visible PDF coordinates."""
+        return from_corner(
+            self.position, max(0, page_width - sig_width), max(0, page_height - sig_height),
+            self.x_offset, self.y_offset,
+        )
 
     def _calculate_signature_size(self, image_ratio):
         """
@@ -280,16 +249,16 @@ class PDFSignature:
         return sig_width, sig_height
 
     def _create_signature_overlay(self, page_width, page_height,
-                                   mediabox_left=0, mediabox_bottom=0,
+                                   cropbox_left=0, cropbox_bottom=0,
                                    page_rotation=0):
         """
         Create ReportLab canvas with positioned, rotated, transparent signature.
 
         Args:
-            page_width: Visible page width in points (mediabox right - left)
-            page_height: Visible page height in points (mediabox top - bottom)
-            mediabox_left: Left offset of mediabox from PDF origin (default 0)
-            mediabox_bottom: Bottom offset of mediabox from PDF origin (default 0)
+            page_width: Visible page width in points (cropbox right - left)
+            page_height: Visible page height in points (cropbox top - bottom)
+            cropbox_left: Left offset of cropbox from PDF origin (default 0)
+            cropbox_bottom: Bottom offset of cropbox from PDF origin (default 0)
             page_rotation: Page rotation in degrees clockwise (0, 90, 180, 270)
 
         Returns:
@@ -308,9 +277,9 @@ class PDFSignature:
         packet = BytesIO()
 
         # Canvas must cover the full PDF coordinate space so the overlay
-        # merges correctly even when the mediabox has a non-zero origin.
-        canvas_width = mediabox_left + page_width
-        canvas_height = mediabox_bottom + page_height
+        # merges correctly even when the cropbox has a non-zero origin.
+        canvas_width = cropbox_left + page_width
+        canvas_height = cropbox_bottom + page_height
 
         # Visual dimensions depend on rotation (90/270 swap width and height)
         if page_rotation in (90, 270):
@@ -322,9 +291,9 @@ class PDFSignature:
 
         c = canvas.Canvas(packet, pagesize=(canvas_width, canvas_height))
 
-        # Shift origin to the mediabox lower-left corner
-        if mediabox_left != 0 or mediabox_bottom != 0:
-            c.translate(mediabox_left, mediabox_bottom)
+        # Shift origin to the cropbox lower-left corner
+        if cropbox_left != 0 or cropbox_bottom != 0:
+            c.translate(cropbox_left, cropbox_bottom)
 
         # Apply inverse-rotation transform so all drawing uses visual coords
         if page_rotation == 90:
@@ -342,37 +311,19 @@ class PDFSignature:
             self.signature_image.height / self.signature_image.width
         )
 
-        # Warn if signature is too large
-        if sig_width > vis_width * 0.5 or sig_height > vis_height * 0.5:
-            print(f"Warning: Signature is large ({sig_width:.0f}x{sig_height:.0f} pts "
-                  f"on {vis_width:.0f}x{vis_height:.0f} page)")
+        sig_width, sig_height, box_width, box_height = fit_signature(
+            vis_width, vis_height, sig_width, sig_height, self.rotation
+        )
+        x, y = self._calculate_position(vis_width, vis_height, box_width, box_height)
 
-        # Calculate position using visual dimensions
-        x, y = self._calculate_position(vis_width, vis_height, sig_width, sig_height)
-
-        # Apply opacity
+        # Rotate about the centre of the fitted box so even a zero margin is safe.
         c.setFillAlpha(self.opacity)
-
-        # Handle user-requested signature rotation
-        if self.rotation != 0:
-            c.saveState()
-            center_x = x + sig_width / 2
-            center_y = y + sig_height / 2
-            c.translate(center_x, center_y)
-            c.rotate(self.rotation)
-            c.translate(-sig_width / 2, -sig_height / 2)
-            c.drawImage(ImageReader(self.signature_image),
-                       0, 0,
-                       width=sig_width,
-                       height=sig_height,
-                       mask='auto')
-            c.restoreState()
-        else:
-            c.drawImage(ImageReader(self.signature_image),
-                       x, y,
-                       width=sig_width,
-                       height=sig_height,
-                       mask='auto')
+        c.translate(x + box_width / 2, y + box_height / 2)
+        c.rotate(self.rotation)
+        c.drawImage(
+            ImageReader(self.signature_image), -sig_width / 2, -sig_height / 2,
+            width=sig_width, height=sig_height, mask='auto',
+        )
 
         c.save()
         packet.seek(0)
@@ -422,7 +373,7 @@ class PDFSignature:
         reliably regardless of rotation or internal page structure.
         Placement matches the same fixed A4 portrait-width sizing rule used
         by the pypdf overlay path, so the configured corner, scale, and
-        offsets remain exact regardless of page size or rotation.
+        offsets are constrained to the visible page after rotation.
         """
         doc = fitz.open(input_pdf_path)
         overlay_cache = OrderedDict()
@@ -438,31 +389,14 @@ class PDFSignature:
 
                 page = doc.load_page(page_index)
 
-                # Build overlay in mediabox coordinates with an inverse-rotation
-                # transform baked in. show_pdf_page places the overlay into
-                # the mediabox; the viewer then applies the page's /Rotate to
-                # the merged content. Pre-applying the inverse rotation keeps
-                # the signature visually upright in the user's chosen corner
-                # regardless of page orientation (portrait vs landscape) or
-                # /Rotate value.
-                mb = page.mediabox
-                mb_width = float(mb.width)
-                mb_height = float(mb.height)
-                try:
-                    page_rotation = int(page.rotation) % 360
-                except (AttributeError, TypeError):
-                    page_rotation = 0
-
-                # show_pdf_page maps the overlay's full pagesize onto the
-                # target mediabox rect, so build the canvas at mediabox
-                # dimensions with a 0-origin (no mediabox offset baked in).
-                cache_key = (mb_width, mb_height, page_rotation)
+                # Use the visible crop box, including on pages with printer margins.
+                page_rotation = page.rotation % 360
+                width, height = page.cropbox.width, page.cropbox.height
+                cache_key = (width, height, page_rotation)
                 overlay_doc = overlay_cache.get(cache_key)
                 if overlay_doc is None:
                     overlay_pdf = self._create_signature_overlay(
-                        mb_width, mb_height,
-                        0, 0,
-                        page_rotation,
+                        width, height, page_rotation=page_rotation,
                     )
                     overlay_doc = fitz.open("pdf", overlay_pdf.read())
                     overlay_cache[cache_key] = overlay_doc
@@ -471,9 +405,19 @@ class PDFSignature:
                         evicted.close()
                 else:
                     overlay_cache.move_to_end(cache_key)
-                page.show_pdf_page(mb, overlay_doc, 0, overlay=True)
+                # Map the overlay into unrotated, crop-relative coordinates. The
+                # overlay already compensates for the rotation the viewer applies.
+                if page_rotation:
+                    page.set_rotation(0)
+                try:
+                    page.show_pdf_page(page.rect, overlay_doc, 0, overlay=True)
+                finally:
+                    if page_rotation:
+                        page.set_rotation(page_rotation)
                 pages_signed += 1
 
+            if not pages_signed:
+                raise ValueError("No pages match. Check Sign only and Skip pages for this PDF.")
             os.makedirs(os.path.dirname(os.path.abspath(output_pdf_path)), exist_ok=True)
             # Save beside the requested destination and replace only after a
             # complete save. A failed signing run must not leave a truncated
@@ -559,12 +503,9 @@ class PDFSignature:
             for page_num, page in enumerate(writer.pages, start=1):
                 # Check if this page should be signed
                 if self._should_sign_page(page_num, total_pages):
-                    # Get page dimensions and position from mediabox
-                    mediabox = page.mediabox
-                    mediabox_left = float(mediabox.left)
-                    mediabox_bottom = float(mediabox.bottom)
-                    page_width = float(mediabox.right) - mediabox_left
-                    page_height = float(mediabox.top) - mediabox_bottom
+                    crop = page.cropbox
+                    left, bottom = float(crop.left), float(crop.bottom)
+                    page_width, page_height = float(crop.width), float(crop.height)
 
                     # Read page rotation so positions match what the user sees
                     try:
@@ -573,14 +514,13 @@ class PDFSignature:
                         page_rotation = 0
 
                     cache_key = (
-                        page_width, page_height, mediabox_left,
-                        mediabox_bottom, page_rotation,
+                        page_width, page_height, left, bottom, page_rotation,
                     )
                     overlay_page = overlay_cache.get(cache_key)
                     if overlay_page is None:
                         overlay_pdf = self._create_signature_overlay(
                             page_width, page_height,
-                            mediabox_left, mediabox_bottom,
+                            left, bottom,
                             page_rotation
                         )
                         overlay_page = PdfReader(overlay_pdf).pages[0]
@@ -594,7 +534,8 @@ class PDFSignature:
                     page.merge_page(overlay_page, expand=False, over=True)
                     pages_signed += 1
 
-            # Write output PDF
+            if not pages_signed:
+                raise ValueError("No pages match. Check Sign only and Skip pages for this PDF.")
             os.makedirs(os.path.dirname(os.path.abspath(output_pdf_path)), exist_ok=True)
             fd, temporary_output = tempfile.mkstemp(
                 prefix=f".{Path(output_pdf_path).stem}-", suffix=".tmp",
@@ -804,10 +745,10 @@ def _legacy_main():
                                     values=['all','first','last','odd','even','range'])
             pages_cb.grid(row=0, column=1, sticky='w', padx=4)
             pages_cb.bind('<<ComboboxSelected>>', self._on_pages_change)
-            self._range_label = ttk.Label(f_cfg, text='Range:')
+            self._range_label = ttk.Label(f_cfg, text='Sign only:')
             self._range_entry = ttk.Entry(f_cfg, textvariable=self.range_var, width=12)
 
-            ttk.Label(f_cfg, text='Exempt pages:').grid(
+            ttk.Label(f_cfg, text='Skip pages:').grid(
                 row=2, column=0, sticky='w', pady=2)
             ttk.Entry(f_cfg, textvariable=self.skip_var, width=16).grid(
                 row=2, column=1, sticky='w', padx=4)
@@ -829,8 +770,8 @@ def _legacy_main():
             # sliders
             sliders = [
                 ('Size (% of A4 width):',   self.scale,    10, 100, 1),
-                ('H margin (inches):',       self.x_offset, 0.1, 2.0, 0.1),
-                ('V margin (inches):',       self.y_offset, 0.1, 2.0, 0.1),
+                ('H margin (inches):',       self.x_offset, 0, A4_WIDTH / 72, 0.01),
+                ('V margin (inches):',       self.y_offset, 0, A4_HEIGHT / 72, 0.01),
                 ('Opacity (%):',             self.opacity,  10, 100, 1),
                 ('Rotation (°):',            self.rotation, 0,  360, 1),
             ]
@@ -936,7 +877,7 @@ def _legacy_main():
 
         def _on_slider(self, val, label, res):
             v = float(val)
-            label.config(text=f'{v:.1f}' if res < 1 else str(round(v)))
+            label.config(text=f'{v:.2f}' if res < 1 else str(round(v)))
             self._update_preview()
 
         # ── preview canvas ───────────────────────────────────────
@@ -959,27 +900,14 @@ def _legacy_main():
                                 fill='white', outline='#444', width=2)
 
             scale     = self.scale.get() / 100
-            x_off_px  = self.x_offset.get() * 20
-            y_off_px  = self.y_offset.get() * 20
-            sig_w     = pw * scale
-            sig_h     = sig_w * 0.4       # preview aspect ratio
-            alpha     = self.opacity.get() / 100
-            rot       = self.rotation.get()
-            pos       = self.position.get()
-
-            # Position in page-local coords (top-left origin for canvas)
-            if pos == 'bottom-left':
-                sx = px + x_off_px
-                sy = py + ph - y_off_px - sig_h
-            elif pos == 'bottom-right':
-                sx = px + pw - x_off_px - sig_w
-                sy = py + ph - y_off_px - sig_h
-            elif pos == 'top-left':
-                sx = px + x_off_px
-                sy = py + y_off_px
-            else:  # top-right
-                sx = px + pw - x_off_px - sig_w
-                sy = py + y_off_px
+            alpha = self.opacity.get() / 100
+            rot = self.rotation.get()
+            sig_w, sig_h, bw, bh = fit_signature(pw, ph, pw * scale, pw * scale * 0.4, rot)
+            ppi = pw * 72 / A4_WIDTH
+            x, y = from_corner(self.position.get(), pw - bw, ph - bh,
+                               self.x_offset.get() * ppi, self.y_offset.get() * ppi)
+            sx = px + x + (bw - sig_w) / 2
+            sy = py + ph - y - (bh + sig_h) / 2
 
             # Draw a blue rectangle for the signature (with simple opacity via stipple)
             fill = '#4a90d9'
@@ -988,7 +916,6 @@ def _legacy_main():
             cy2 = sy + sig_h
 
             if rot != 0:
-                import math
                 cx = sx + sig_w / 2
                 cy = sy + sig_h / 2
                 corners = [(sx, sy), (cx2, sy), (cx2, cy2), (sx, cy2)]
@@ -1109,12 +1036,21 @@ def main(argv=None):
     parser.add_argument("--signature", required=True, help="PNG signature image")
     parser.add_argument("--input", required=True, help="PDF file or directory")
     parser.add_argument("--output", help="Output PDF file or directory")
-    parser.add_argument("--pages", default="all", help="Page range or all, first, last, odd, even")
+    parser.add_argument(
+        "--pages", default="all",
+        help="Sign only these pages (3, 2-5 or 1,4,7-9) or use all, first, last, odd, even",
+    )
     parser.add_argument("--skip-pages", default="", help="Pages to leave unsigned, e.g. 2,5-7")
     parser.add_argument("--position", choices=PDFSignature.VALID_POSITIONS, default="bottom-left")
     parser.add_argument("--scale", type=float, default=0.11)
-    parser.add_argument("--x-offset", type=float, default=0.5)
-    parser.add_argument("--y-offset", type=float, default=0.5)
+    parser.add_argument(
+        "--x-offset", type=float, default=0.5,
+        help="Horizontal inches from the selected corner, limited to the space on each page",
+    )
+    parser.add_argument(
+        "--y-offset", type=float, default=0.5,
+        help="Vertical inches from the selected corner, limited to the space on each page",
+    )
     parser.add_argument("--opacity", type=float, default=1.0)
     parser.add_argument("--rotation", type=float, default=0)
     parser.add_argument("--quiet", action="store_true", help="Suppress progress output")

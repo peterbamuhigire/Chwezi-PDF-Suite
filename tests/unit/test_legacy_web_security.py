@@ -266,3 +266,31 @@ def test_same_name_signed_uploads_have_distinct_downloads(client, tmp_path):
             assert len(PdfReader(BytesIO(response.data)).pages) == count
         with web_interface.app.test_client() as other:
             assert other.get(url).status_code == 404
+
+
+def test_sign_only_rejects_empty_selection_and_applies_skip_list(client):
+    from PIL import Image
+    from pypdf import PdfReader, PdfWriter
+
+    png = BytesIO()
+    Image.new("RGB", (100, 40), "black").save(png, "PNG")
+    png.seek(0)
+    client.post("/api/signature/upload-image", data={"signature": (png, "mark.png")})
+    writer = PdfWriter()
+    for _ in range(6):
+        writer.add_blank_page(595, 842)
+    data = BytesIO()
+    writer.write(data)
+    data.seek(0)
+    files = client.post(
+        "/api/signature/upload-pdfs", data={"files": (data, "agreement.pdf")}
+    ).get_json()["files"]
+    url = "/api/signature/process"
+    invalid = client.post(url, json={"files": files, "config": {"pages": ""}})
+    assert invalid.status_code == 400
+    config = {"pages": "1,3-5", "skipPages": "4", "xOffset": 3, "yOffset": 5}
+    result = client.post(url, json={"files": files, "config": config}).get_json()
+    assert result["signed"][0]["pages_signed"] == 3
+    with client.get("/api/signature/download/" + result["signed"][0]["download_id"]) as response:
+        pages = PdfReader(BytesIO(response.data)).pages
+        assert [n for n, page in enumerate(pages, 1) if "/Contents" in page] == [1, 3, 5]

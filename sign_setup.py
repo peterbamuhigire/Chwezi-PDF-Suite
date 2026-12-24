@@ -208,7 +208,7 @@ def main():
             "Last page only",
             "Odd pages only",
             "Even pages only",
-            "Custom range (e.g., 1-5,10,15-20)",
+            "Sign only these pages (e.g., 3, 2-5 or 1,4,7-9)",
         ],
     )
 
@@ -223,7 +223,13 @@ def main():
     elif page_option == "Even pages only":
         pages = "even"
     else:
-        pages = input("Enter page range (e.g., 1-5,10,15-20): ").strip()
+        while True:
+            pages = input("Sign only (e.g., 3, 2-5 or 1,4,7-9): ").strip()
+            try:
+                PDFSignature.parse_page_list(pages)
+                break
+            except ValueError as error:
+                print(f"  Error: {error}")
 
     print(f"OK Pages: {pages}")
 
@@ -264,10 +270,10 @@ def main():
 
     # Step 7: Configure margins
     print_header(7, "Configure Margins")
-    print("Set the distance from page edges (in inches).")
+    print("Enter inches from the chosen corner. The signature stops at the opposite edge.")
     print()
-    x_offset = get_float("Horizontal margin (inches)", 0.1, 2.0, default=0.5)
-    y_offset = get_float("Vertical margin (inches)", 0.1, 2.0, default=0.5)
+    x_offset = get_float("Horizontal margin (inches)", 0, 11.7, default=0.5)
+    y_offset = get_float("Vertical margin (inches)", 0, 11.7, default=0.5)
     print(f'OK Margins: {x_offset}" horizontal, {y_offset}" vertical')
 
     # Step 8: Configure opacity
@@ -282,7 +288,7 @@ def main():
     # Step 9: Configure rotation
     print_header(9, "Configure Rotation")
     print("Rotate the signature (0-360 degrees).")
-    print("0° = no rotation, 90° = rotated right, etc.")
+    print("0° = no rotation, 90° = rotated left, etc.")
     print()
     rotation = get_int("Rotation (degrees)", 0, 360, default=0)
     print(f"OK Rotation: {rotation}°")
